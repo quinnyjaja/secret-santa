@@ -486,6 +486,12 @@ function avatar(sprite, color, px){
 
 /* ---------- helpers ---------- */
 const $ = id => document.getElementById(id);
+const renderedHtml = new WeakMap();
+function setHtml(el, html){
+  if (renderedHtml.get(el) === html) return;
+  el.innerHTML = html;
+  renderedHtml.set(el, html);
+}
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const MON = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
 function fmtDate(s){ const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s || ''); return m && +m[2] >= 1 && +m[2] <= 12 ? (+m[3]) + ' ' + MON[+m[2]-1] : 'TBD'; }
@@ -627,15 +633,19 @@ function renderWish(){
   if (S.editIdx !== null && S.editIdx >= list.length) S.editIdx = null;
   const editing = S.editIdx !== null;
   $('wish-count').textContent = list.length + '/' + MAX_WISH;
-  $('wish-list').innerHTML = list.length ? list.map((w, i) =>
+  setHtml($('wish-list'), list.length ? list.map((w, i) =>
     '<li class="'+(i === S.editIdx ? 'editing' : '')+'"><span>'+wishLabel(w)+'</span><span class="acts">'
     + '<button type="button" class="btn small alt" data-act="edit-wish" data-i="'+i+'" aria-label="Edit '+esc(w.t)+'">Edit</button>'
     + '<button type="button" class="btn small alt" data-act="del-wish" data-i="'+i+'" aria-label="Remove '+esc(w.t)+'">Remove</button></span></li>').join('')
-    : '<li style="background:#fff"><span class="hint">Nothing here yet. Add your first idea below.</span></li>';
+    : '<li style="background:#fff"><span class="hint">Nothing here yet. Add your first idea below.</span></li>');
   const full = list.length >= MAX_WISH && !editing;
+  $('wish-list').querySelectorAll('button').forEach(b => { b.disabled = S.wbusy; });
   $('wish-input').disabled = full;
   $('wish-link').disabled = full;
-  $('wish-add').disabled = full;
+  $('wish-input').readOnly = S.wbusy;
+  $('wish-link').readOnly = S.wbusy;
+  $('wish-add').disabled = full || S.wbusy;
+  $('wish-cancel').disabled = S.wbusy;
   $('wish-add').textContent = editing ? 'Save changes' : 'Add to wishlist';
   $('wish-cancel').hidden = !editing;
   $('wish-input').placeholder = full ? 'Your list is full (10 of 10)' : 'Cozy socks, a good pen, snacks...';
@@ -646,35 +656,35 @@ function renderMission(){
   if (!mine) return;
   const box = $('mission-body'), c = S.cfg;
   if (!c.drawn){
-    box.innerHTML = '<div class="locked">'+svg(GIFT, Object.assign({ b:'#fff' }, PAL), 5)+'<div><b>Mission locked</b><p class="hint" style="color:var(--ink)">The organizer will draw names when sign-ups close. Come back then to see who you are gifting.</p></div></div>';
+    setHtml(box, '<div class="locked">'+svg(GIFT, Object.assign({ b:'#fff' }, PAL), 5)+'<div><b>Mission locked</b><p class="hint" style="color:var(--ink)">The organizer will draw names when sign-ups close. Come back then to see who you are gifting.</p></div></div>');
     return;
   }
   if (S.assignErr){
-    box.innerHTML = '<p class="err">We could not load your match. Reload the page, and ask the organizer if it keeps happening.</p>';
+    setHtml(box, '<p class="err">We could not load your match. Reload the page, and ask the organizer if it keeps happening.</p>');
     return;
   }
   if (!S.assign){
-    box.innerHTML = '<p>You joined after the draw, so you have no match yet.</p><p class="hint">Ask the organizer to redo the draw with you included.</p>';
+    setHtml(box, '<p>You have no match yet.</p><p class="hint">Ask the organizer to redo the draw with you included.</p>');
     return;
   }
   const target = S.players.find(p => p.id === S.assign.to);
   const facts = '<div class="kv"><span>Budget '+esc(c.budget || 'TBD')+'</span></div>';
   if (!target){
-    box.innerHTML = '<p>Your match has left the game. Ask the organizer to redo the draw.</p>'+facts;
+    setHtml(box, '<p>Your match has left the game. Ask the organizer to redo the draw.</p>'+facts);
     return;
   }
   if (!S.revealed){
-    box.innerHTML = '<div class="locked">'+svg(GIFT, Object.assign({ b:'#fff' }, PAL), 5)+'<div><b>Your match is ready</b><p class="hint" style="color:var(--ink)">Make sure nobody is looking over your shoulder.</p></div></div><div class="row"><button type="button" class="btn go" data-act="reveal">Reveal my person</button></div>'+facts;
+    setHtml(box, '<div class="locked">'+svg(GIFT, Object.assign({ b:'#fff' }, PAL), 5)+'<div><b>Your match is ready</b><p class="hint" style="color:var(--ink)">Make sure nobody is looking over your shoulder.</p></div></div><div class="row"><button type="button" class="btn go" data-act="reveal">Reveal my person</button></div>'+facts);
     return;
   }
   const list = target.wishlist || [];
-  box.innerHTML = '<span class="hint">You are the Secret Santa for</span>'
+  setHtml(box, '<span class="hint">You are the Secret Santa for</span>'
     + '<div class="target">'+avatar(target.sprite | 0, target.color | 0, 8)+'<span class="nm">'+esc(target.codename)+'</span></div>'
     + '<span class="lab">Their wishlist</span>'
     + (list.length ? '<ul class="wishes plain">'+list.map(w => '<li><span>'+wishLabel(w)+'</span></li>').join('')+'</ul>'
         : '<p class="hint">Their wishlist is empty so far. Check back later.</p>')
     + facts
-    + '<div class="row"><button type="button" class="btn alt small" data-act="hide">Hide</button></div>';
+    + '<div class="row"><button type="button" class="btn alt small" data-act="hide">Hide</button></div>');
 }
 function renderParty(){
   const ps = S.players.slice().sort((a, b) => (a.joinedAt || 0) - (b.joinedAt || 0) || String(a.codename).localeCompare(String(b.codename)));
@@ -708,12 +718,12 @@ function renderOrg(){
   $('org-note').textContent = c.drawn
     ? 'Everyone can now reveal their match. Redoing the draw clears all current matches and opens joining again.'
     : (n < 3 ? 'You need at least 3 players before you can draw.' : 'Each player gets exactly one person to gift, and nobody draws themselves. Pairings are kept secret from everyone, including you.');
-  $('org-players').innerHTML = n ? S.players.slice().sort((a, b) => (a.joinedAt || 0) - (b.joinedAt || 0)).map(p => {
+  setHtml($('org-players'), n ? S.players.slice().sort((a, b) => (a.joinedAt || 0) - (b.joinedAt || 0)).map(p => {
     const asking = S.confirmRemove === p.id;
     return '<div class="admin-row">'+avatar(p.sprite | 0, p.color | 0, 4)+'<span class="nm">'+esc(p.codename)+'</span>'
       + (c.drawn ? '' : '<button type="button" class="btn small danger" data-act="remove" data-id="'+esc(p.id)+'">'+(asking ? 'Click again to remove' : 'Remove')+'</button>')
       + '</div>';
-  }).join('') : '<p class="hint">No players yet.</p>';
+  }).join('') : '<p class="hint">No players yet.</p>');
   $('org-join').disabled = !!c.drawn; $('org-gift').disabled = !!c.drawn;
   $('req-btn').textContent = c.requireGoogle ? 'Turn off the Google requirement' : 'Require Google sign-in';
   $('req-note').textContent = c.requireGoogle ? 'Everyone must sign in with Google, so they can open their entry from any device.' : (S.googleOn ? 'Off. Anyone with the link can join without an account.' : 'Off. Turn on the Google provider in Supabase first, then switch this on.');
@@ -743,10 +753,10 @@ function renderSealed(){
   $('reveal-btn').hidden = S.confirmReveal;
   $('reveal-btn').disabled = !c.drawn;
   $('warn-box').hidden = !S.confirmReveal;
-  $('seal-list').innerHTML = S.sealed
+  setHtml($('seal-list'), S.sealed
     ? S.sealed.map(r => '<div class="sealed-row"><span>'+esc(r.codename)+'</span><span>'+esc(r.real_name)+'</span><span class="hint">'+(r.gifts_to ? 'gifts to '+esc(r.gifts_to) : 'no match')+'</span></div>').join('')
       + '<div class="row"><button type="button" class="btn alt small" data-act="seal-hide">Hide the list</button></div>'
-    : '';
+    : '');
 }
 function renderAll(){
   const ready = S.cfgReady && S.playersReady;
@@ -797,7 +807,7 @@ const TOKEN = playerToken();
 const orgKey = () => store.get('santa_org') || '';
 
 const mapPlayer = r => ({ id: r.id, codename: r.codename, sprite: r.sprite, color: r.color, wishlist: (r.wishlist || []).map(w => typeof w === 'string' ? { t: w } : w), joinedAt: Date.parse(r.joined_at) || 0 });
-const mapCfg = r => ({ title: r.title, blurb: r.blurb, budget: r.budget, joinUntil: r.join_until || '', giftBy: r.gift_by || '', drawn: !!r.drawn, revealOn: r.reveal_on || '', revealedAt: r.revealed_at || '', requireGoogle: !!r.require_google });
+const mapCfg = r => ({ title: r.title, blurb: r.blurb, budget: r.budget, joinUntil: r.join_until || '', giftBy: r.gift_by || '', drawn: !!r.drawn, drawnAt: r.drawn_at, revealOn: r.reveal_on || '', revealedAt: r.revealed_at || '', requireGoogle: !!r.require_google });
 
 let loadingNow = false, loadAgain = false, loadPromise = null;
 function loadAll(){
@@ -808,7 +818,15 @@ function loadAll(){
     do {
       loadAgain = false;
       const d = await rpc('get_state', { p_token: TOKEN });
-      S.cfg = Object.assign({}, DEFAULT_CFG, d.config ? mapCfg(d.config) : {});
+      const cfg = Object.assign({}, DEFAULT_CFG, d.config ? mapCfg(d.config) : {});
+      const roundChanged = cfg.drawn !== S.cfg.drawn || cfg.drawnAt !== S.cfg.drawnAt;
+      if (roundChanged){
+        S.sealed = null;
+        S.confirmReveal = false;
+        S.confirmRedo = false;
+      }
+      if (roundChanged || (S.assign?.to || null) !== (d.assign || null) || S.uid !== (d.me || null)) S.revealed = false;
+      S.cfg = cfg;
       S.players = (d.players || []).map(mapPlayer);
       S.uid = d.me || null;
       S.myRealName = d.me_real_name || '';
@@ -864,22 +882,14 @@ async function saveProfile(){
       : 'Could not save. Check your connection and try again.';
   } finally { S.pbusy = false; renderAll(); syncJoinBtn(); }
 }
-let wishChain = Promise.resolve(), addingNow = false;
-function saveWishlist(compute, errMsg){
-  const run = async () => {
-    const mine = me(); if (!mine) return false;
-    const list = compute((mine.wishlist || []).slice());
-    if (!list) return false;
-    try {
-      await rpc('set_wishlist', { p_token: TOKEN, p_list: list });
-      mine.wishlist = list; renderAll();
-      await loadAll();
-      return true;
-    } catch (e){ $('wish-err').textContent = errMsg; console.error(e); return false; }
-  };
-  const p = wishChain.then(run);
-  wishChain = p.catch(() => false);
-  return p;
+async function saveWishlist(list, errMsg){
+  S.wbusy = true; renderWish();
+  try {
+    await rpc('set_wishlist', { p_token: TOKEN, p_list: list });
+    await loadAll();
+    return true;
+  } catch (e){ $('wish-err').textContent = errMsg; console.error(e); return false; }
+  finally { S.wbusy = false; renderWish(); }
 }
 function stopWishEdit(){
   S.editIdx = null;
@@ -898,7 +908,7 @@ function startWishEdit(i){
   $('wish-input').focus();
 }
 async function addWish(){
-  const mine = me(); if (!mine || addingNow) return;
+  const mine = me(); if (!mine || S.wbusy) return;
   const err = $('wish-err'); err.textContent = '';
   const t = $('wish-input').value.trim().replace(/\s+/g, ' ');
   if (!t){ err.textContent = 'Type what you would like first.'; return; }
@@ -906,26 +916,22 @@ async function addWish(){
   if (link.error){ err.textContent = 'That does not look like a Shopee link. Paste a link from shopee.vn or a shp.ee share link, or leave it empty.'; return; }
   const item = { t: t.slice(0, 80) };
   if (link.url) item.u = link.url;
-  const editIdx = S.editIdx;
-  let full = false;
-  addingNow = true;
-  try {
-    const saved = await saveWishlist(list => {
-      if (editIdx !== null){ if (editIdx >= list.length) return null; list[editIdx] = item; return list; }
-      if (list.length >= MAX_WISH){ full = true; return null; }
-      return list.concat([item]);
-    }, editIdx !== null ? 'Could not save your changes. Try again.' : 'Could not save that item. Try again.');
-    if (full){ err.textContent = 'Your list is full. Remove one to add another.'; return; }
-    if (!saved) return;
-    if (editIdx !== null){ stopWishEdit(); renderWish(); }
-    else { $('wish-input').value = ''; $('wish-link').value = ''; }
-  } finally { addingNow = false; }
+  const list = (mine.wishlist || []).slice();
+  const editing = S.editIdx !== null;
+  if (!editing && list.length >= MAX_WISH){ err.textContent = 'Your list is full. Remove one to add another.'; return; }
+  list[editing ? S.editIdx : list.length] = item;
+  if (await saveWishlist(list, editing ? 'Could not save your changes. Try again.' : 'Could not save that item. Try again.')){
+    stopWishEdit(); renderWish();
+  }
 }
 async function delWish(i){
-  const mine = me(); if (!mine) return;
+  const mine = me(); if (!mine || S.wbusy) return;
+  const list = (mine.wishlist || []).slice();
+  if (i >= list.length) return;
   if (S.editIdx !== null) stopWishEdit();
   $('wish-err').textContent = '';
-  await saveWishlist(list => { if (i >= list.length) return null; list.splice(i, 1); return list; }, 'Could not remove that item. Try again.');
+  list.splice(i, 1);
+  await saveWishlist(list, 'Could not remove that item. Try again.');
 }
 async function leaveGame(){
   if (!S.confirmLeave){ S.confirmLeave = true; renderProfile(); return; }
@@ -953,7 +959,8 @@ async function runDraw(){
   S.busy = true; renderOrg();
   try { await rpc('admin_draw', { p_key: orgKey() }); S.revealed = false; await loadAll(); }
   catch (e){
-    err.textContent = /need_three/.test(e.message) ? 'You need at least 3 players to draw.' : /need_gift_date/.test(e.message) ? 'Set a "Send gifts by" date and save settings before drawing.' : 'The draw did not finish. Press Draw names again.';
+    err.textContent = /need_three/.test(e.message) ? 'You need at least 3 players to draw.' : /need_gift_date/.test(e.message) ? 'Set a "Send gifts by" date and save settings before drawing.' : /round_started/.test(e.message) ? 'Names have already been drawn.' : 'The draw did not finish. Press Draw names again.';
+    if (/round_started/.test(e.message)) await loadAll();
     console.error(e);
   } finally { S.busy = false; renderAll(); }
 }
@@ -1070,7 +1077,7 @@ document.addEventListener('click', ev => {
 });
 $('wish-input').addEventListener('keydown', e => { if (e.key === 'Enter'){ e.preventDefault(); addWish(); } });
 $('wish-link').addEventListener('keydown', e => { if (e.key === 'Enter'){ e.preventDefault(); addWish(); } });
-['wish-input', 'wish-link'].forEach(id => $(id).addEventListener('keydown', e => { if (e.key === 'Escape' && S.editIdx !== null){ stopWishEdit(); renderWish(); } }));
+['wish-input', 'wish-link'].forEach(id => $(id).addEventListener('keydown', e => { if (e.key === 'Escape' && S.editIdx !== null && !S.wbusy){ stopWishEdit(); renderWish(); } }));
 $('org-key').addEventListener('keydown', e => { if (e.key === 'Enter'){ e.preventDefault(); unlockOrganizer(); } });
 $('codename').addEventListener('keydown', e => { if (e.key === 'Enter'){ e.preventDefault(); if (!$('join-btn').disabled) saveProfile(); } });
 $('codename').addEventListener('input', () => { $('preview-nm').textContent = $('codename').value.trim() || 'Your codename'; syncJoinBtn(); });
