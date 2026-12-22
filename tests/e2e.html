@@ -30,13 +30,30 @@ class Backend {
   constructor(){ this.reset(); }
   reset(){
     this.cfg = { title: 'Secret Santa Arcade', blurb: 'Ho ho ho! Pick a secret codename.', budget: '300.000 VND', join_until: '2026-12-22', gift_by: '2027-01-15', drawn: false, reveal_on: null, revealed_at: null, require_google: false };
-    this.players = []; this.assign = []; this.orgKey = 'ORG-KEY-123'; this.today = '2026-12-21';
+    this.players = []; this.assign = []; this.chat = []; this.cid = 0; this.orgKey = 'ORG-KEY-123'; this.today = '2026-12-21';
     this.googleEnabled = false; this.down = false; this.n = 0; this.calls = [];
   }
   seed(names){ names.forEach(nm => this.players.push({ id: 'seed' + (++this.n), token: 'seedtok' + this.n, user_id: null, codename: nm, real_name: 'Zed Secretname' + this.n, sprite: this.n % 9, color: this.n % 6, wishlist: [], joined_at: new Date(2026, 11, 20, 10, this.n).toISOString() })); }
   me(tok, uid){
     const byUid = uid && this.players.find(p => p.user_id === uid);
     return byUid || (!this.cfg.require_google && this.players.find(p => p.token === tok)) || null;
+  }
+  marks(me){
+    const top = a => a.length ? Math.max.apply(null, a.map(m => m.id)) : null;
+    if (!me) return { santa: null, giftee: null };
+    return {
+      santa: top(this.chat.filter(m => m.giver === me.id && !m.from_giver)),
+      giftee: top(this.chat.filter(m => { const x = this.assign.find(y => y.giver === m.giver); return x && x.receiver === me.id && m.from_giver; }))
+    };
+  }
+  thread(a, uid){
+    const me = this.me(a.p_token, uid); if (!me) throw new Fail('P0001', 'not_joined');
+    let x;
+    if (a.p_as === 'santa') x = this.assign.find(y => y.giver === me.id);
+    else if (a.p_as === 'giftee') x = this.assign.find(y => y.receiver === me.id);
+    else throw new Fail('P0001', 'bad_thread');
+    if (!x) throw new Fail('P0001', 'no_match');
+    return x;
   }
   org(k){ if (k !== this.orgKey) throw new Fail('P0001', 'not_organizer'); }
   checkWish(list){
@@ -49,10 +66,10 @@ class Backend {
     switch (name) {
       case 'get_state': {
         const cfg = { title: c.title, blurb: c.blurb, budget: c.budget, join_until: c.join_until, gift_by: c.gift_by, drawn: c.drawn, reveal_on: c.reveal_on, revealed_at: c.revealed_at, require_google: c.require_google };
-        if (c.require_google && !uid) return [200, { config: cfg, players: [], me: null, me_real_name: null, assign: null }];
+        if (c.require_google && !uid) return [200, { config: cfg, players: [], me: null, me_real_name: null, assign: null, chat: null }];
         const me = this.me(a.p_token, uid);
         const asg = me && this.assign.find(x => x.giver === me.id);
-        return [200, { config: cfg, players: this.players.map(p => ({ id: p.id, codename: p.codename, sprite: p.sprite, color: p.color, wishlist: p.wishlist, joined_at: p.joined_at })), me: me ? me.id : null, me_real_name: me ? me.real_name : null, assign: asg ? asg.receiver : null }];
+        return [200, { config: cfg, players: this.players.map(p => ({ id: p.id, codename: p.codename, sprite: p.sprite, color: p.color, wishlist: p.wishlist, joined_at: p.joined_at })), me: me ? me.id : null, me_real_name: me ? me.real_name : null, assign: asg ? asg.receiver : null, chat: this.marks(me) }];
       }
       case 'join_game': {
         if (c.require_google && !uid) throw new Fail('P0001', 'sign_in_required');
@@ -101,9 +118,23 @@ class Backend {
         if (this.players.length < 3) throw new Fail('P0001', 'need_three_players');
         const ids = this.players.map(p => p.id).sort(() => Math.random() - .5);
         this.assign = ids.map((g, i) => ({ giver: g, receiver: ids[(i + 1) % ids.length] }));
-        c.drawn = true; c.reveal_on = c.reveal_on || c.gift_by; return [200, ids.length];
+        c.drawn = true; this.chat = []; c.reveal_on = c.reveal_on || c.gift_by; return [200, ids.length];
       }
-      case 'admin_redo': { this.org(a.p_key); this.assign = []; c.drawn = false; return [204, null]; }
+      case 'admin_redo': { this.org(a.p_key); this.assign = []; this.chat = []; c.drawn = false; return [204, null]; }
+      case 'chat_get': {
+        const t = this.thread(a, uid), mineGiver = a.p_as === 'santa';
+        const msgs = this.chat.filter(m => m.giver === t.giver && m.id > (a.p_after || 0)).slice(-100).map(m => ({ id: m.id, mine: m.from_giver === mineGiver, body: m.body, at: m.at }));
+        const other = this.players.find(p => p.id === (mineGiver ? t.receiver : t.giver));
+        return [200, { messages: msgs, with: other ? other.codename : null }];
+      }
+      case 'chat_send': {
+        const t = this.thread(a, uid), g = a.p_as === 'santa'; const body = String(a.p_body == null ? '' : a.p_body).trim();
+        if (body.length < 1 || body.length > 500) throw new Fail('23514', 'chat_messages_body_check');
+        const recent = this.chat.filter(m => m.giver === t.giver && m.from_giver === g && Date.now() - Date.parse(m.at) < 60000).length;
+        if (recent >= 20) throw new Fail('P0001', 'slow_down');
+        const m = { id: ++this.cid, giver: t.giver, from_giver: g, body, at: new Date().toISOString() };
+        this.chat.push(m); return [200, { id: m.id, mine: true, body, at: m.at }];
+      }
       case 'admin_reveal': {
         this.org(a.p_key);
         if (!c.reveal_on || this.today < c.reveal_on) throw new Fail('P0001', 'still_sealed');
@@ -459,6 +490,100 @@ test('U37', 'The mission card shows the budget only: no "Send by" tag or date, b
   await until(() => a.doc.querySelector('[data-act="reveal"]'), 3000, 'reveal button'); ok(!dateLike.test(a.text('mission-body')), 'ready card shows a date');
   ok(/300\.000 VND/.test(a.text('mission-body')), 'budget should still show'); a.act('reveal'); ok(!dateLike.test(a.text('mission-body')), 'revealed card shows a date: ' + a.text('mission-body'));
   ok(/300\.000 VND/.test(a.text('mission-body')), 'budget should still show after reveal');
+});
+
+/* ---- chat helpers ---- */
+const refresh = x => x.win.document.dispatchEvent(new x.win.Event('visibilitychange'));
+async function chatPair(){
+  B.cfg.require_google = true; B.googleEnabled = true;
+  const a = await openApp({ user: { id: 'g1', name: 'Giver Person' } }); await a.join('Santa One', 'Giver Real');
+  const b = await openApp({ user: { id: 'g2', name: 'Getter Person' }, clear: false }); await b.join('Giftee Two', 'Getter Real');
+  B.seed(['Third Three']);
+  const pa = B.players.find(p => p.codename === 'Santa One'), pb = B.players.find(p => p.codename === 'Giftee Two'), pc = B.players.find(p => p.codename === 'Third Three');
+  const hiddenBefore = !a.vis('chat-card') && !b.vis('chat-card');
+  B.assign = [{ giver: pa.id, receiver: pb.id }, { giver: pb.id, receiver: pc.id }, { giver: pc.id, receiver: pa.id }]; B.cfg.drawn = true; B.cfg.reveal_on = '2027-01-15';
+  refresh(a); refresh(b);
+  await until(() => a.vis('chat-card') && b.vis('chat-card'), 5000, 'chat cards to appear');
+  await until(() => /Santa One/.test(b.text('tab-giftee-label')), 5000, 'the giftee to learn the Santa codename');
+  return { a, b, pa, pb, pc, hiddenBefore };
+}
+const sendFrom = async (x, text) => { x.set('chat-input', text); x.act('chat-send'); await until(() => !x.$('chat-send').disabled, 4000, 'send to finish'); };
+test('U38', 'Chat is hidden before the draw, then appears for both the Santa and the giftee with two tabs', async () => {
+  const { a, b, hiddenBefore } = await chatPair();
+  ok(hiddenBefore, 'chat card showed before the draw');
+  eq(a.text('tab-santa-label'), 'To my giftee', 'Santa tab label before reveal'); ok(/^From my Santa: Santa One/.test(b.text('tab-giftee-label')), 'giftee tab label: ' + b.text('tab-giftee-label'));
+  eq(a.doc.querySelectorAll('#chat-card .tab').length, 2); ok(/No messages yet/.test(a.text('chat-log')), 'empty state');
+});
+test('U39', 'A message from the Santa reaches the giftee under the Santa codename, and the reply comes back', async () => {
+  const { a, b } = await chatPair();
+  await sendFrom(a, 'Hello giftee!');
+  ok(a.doc.querySelector('#chat-log .m.mine'), 'own message should appear as mine'); ok(/You/.test(a.text('chat-log')));
+  refresh(b); await until(() => !b.$('dot-giftee').hidden, 5000, 'new-message dot on the giftee side');
+  b.doc.querySelector('#tab-giftee').click(); await until(() => /Hello giftee!/.test(b.text('chat-log')), 5000, 'message to reach the giftee');
+  ok(b.doc.querySelector('#chat-log .m.theirs'), 'should be shown as theirs'); ok(/Santa One/.test(b.text('chat-log')), 'sender label should be the Santa codename');
+  await sendFrom(b, 'Hi Santa!'); refresh(a); await until(() => /Hi Santa!/.test(a.text('chat-log')), 5000, 'reply to reach the Santa');
+  ok(a.doc.querySelector('#chat-log .m.theirs'), 'reply should be theirs on the Santa side');
+});
+test('U40', 'The new-message dot and "new" tag show on the other tab and clear once it is opened, and stay cleared after a reload', async () => {
+  const { a, b } = await chatPair();
+  await sendFrom(a, 'ping'); refresh(b);
+  await until(() => !b.$('dot-giftee').hidden && !b.$('chat-new').hidden, 5000, 'dot and tag');
+  b.doc.querySelector('#tab-giftee').click(); ok(b.$('dot-giftee').hidden && b.$('chat-new').hidden, 'dot should clear after opening the chat');
+  await until(() => /ping/.test(b.text('chat-log')), 5000, 'the message to load (this is what marks it as read)');
+  const b2 = await openApp({ user: { id: 'g2', name: 'Getter Person' }, clear: false }); await until(() => b2.vis('chat-card'), 5000, 'card after reload');
+  ok(b2.$('dot-giftee').hidden, 'a message already read must not show as new after a reload');
+});
+test('U41', 'Typing rules: Enter sends, Shift+Enter keeps a new line, blank is ignored, over 500 characters is refused with a clear message', async () => {
+  const { a } = await chatPair();
+  const shift = new a.win.KeyboardEvent('keydown', { key: 'Enter', shiftKey: true, bubbles: true, cancelable: true }); a.$('chat-input').dispatchEvent(shift); ok(!shift.defaultPrevented, 'Shift+Enter must not send');
+  a.set('chat-input', 'line one\nline two'); const enter = new a.win.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }); a.$('chat-input').dispatchEvent(enter); ok(enter.defaultPrevented, 'Enter should send');
+  await until(() => /line two/.test(a.text('chat-log')), 4000, 'message');
+  eq(a.doc.querySelector('#chat-log .bub').textContent, 'line one\nline two', 'line break kept'); eq(a.$('chat-input').value, '', 'box clears after sending');
+  const n = B.chat.length; await sendFrom(a, '   '); eq(B.chat.length, n, 'blank message was sent');
+  ok(a.$('chat-input').maxLength === 500, 'maxlength 500');
+  a.$('chat-input').value = 'x'.repeat(501); a.act('chat-send'); await until(() => /1 to 500 characters/.test(a.text('chat-err')), 3000, 'length message'); eq(a.$('chat-input').value.length, 501, 'text must be kept after an error');
+});
+test('U42', 'Sending more than 20 messages in a minute shows a friendly slow-down message and keeps the text', async () => {
+  const { a } = await chatPair();
+  for (let i = 1; i <= 20; i++) await sendFrom(a, 'm' + i);
+  await sendFrom(a, 'one too many'); ok(/Slow down/.test(a.text('chat-err')), 'slow down message: ' + a.text('chat-err')); eq(a.$('chat-input').value, 'one too many');
+});
+test('U43', 'Hostile text in a message is shown as plain text and never runs', async () => {
+  const { a, b } = await chatPair();
+  await sendFrom(a, '<img src=x onerror="window.__x=1"><b>bold</b><script>window.__y=1<' + '/script>');
+  ok(a.text('chat-log').includes('<img src=x'), 'should show the raw text'); eq(a.doc.querySelectorAll('#chat-log img, #chat-log b, #chat-log script').length, 0, 'markup was rendered');
+  refresh(b); b.doc.querySelector('#tab-giftee').click(); await until(() => /bold/.test(b.text('chat-log')), 5000, 'message');
+  eq(b.doc.querySelectorAll('#chat-log img, #chat-log b').length, 0, 'markup was rendered for the receiver'); ok(!b.win.__x && !a.win.__x && !b.win.__y, 'script ran');
+});
+test('U44', 'Codenames: the giftee always sees the Santa codename; the Santa sees the giftee codename only after pressing Reveal', async () => {
+  const { a, b } = await chatPair();
+  b.doc.querySelector('#tab-giftee').click(); await sendFrom(b, 'hello Santa'); refresh(a);
+  await until(() => /hello Santa/.test(a.text('chat-log')), 5000, 'giftee message at the Santa');
+  ok(!/Giftee Two/.test(a.text('chat-log')) && !/Giftee Two/.test(a.text('chat-with')) && !/Giftee Two/.test(a.text('tab-santa-label')), 'giftee codename shown before Reveal');
+  ok(/your giftee/.test(a.text('chat-log')), 'generic label before Reveal');
+  await until(() => a.doc.querySelector('[data-act="reveal"]'), 4000, 'reveal button'); a.act('reveal');
+  ok(/Giftee Two/.test(a.text('chat-log')) && /Giftee Two/.test(a.text('tab-santa-label')), 'giftee codename after Reveal');
+  ok(/Santa One/.test(b.text('chat-with')) || /Santa One/.test(b.text('tab-giftee-label')), 'Santa codename visible to the giftee');
+});
+test('U45', 'Each chat keeps its own unsent draft, and a message goes only to the thread it was written in', async () => {
+  const { a, pa } = await chatPair();
+  a.set('chat-input', 'draft for my giftee'); a.doc.querySelector('#tab-giftee').click(); eq(a.$('chat-input').value, '', 'other tab starts empty');
+  a.set('chat-input', 'draft for my Santa'); a.doc.querySelector('#tab-santa').click(); eq(a.$('chat-input').value, 'draft for my giftee', 'first draft restored');
+  a.act('chat-send'); await until(() => !a.$('chat-send').disabled && /draft for my giftee/.test(a.text('chat-log')), 4000, 'send');
+  const sent = B.chat.filter(m => m.giver === pa.id); eq(sent.length, 1); ok(sent[0].from_giver === true, 'sent on the Santa side');
+  a.doc.querySelector('#tab-giftee').click(); eq(a.$('chat-input').value, 'draft for my Santa'); ok(!/draft for my giftee/.test(a.text('chat-log')), 'the message must not appear in the other thread');
+});
+test('U46', 'Redoing the draw removes the chat: the card hides and old messages are gone when a new draw starts', async () => {
+  const { a, pa, pb, pc } = await chatPair();
+  await sendFrom(a, 'before the redo'); ok(/before the redo/.test(a.text('chat-log')));
+  B.assign = []; B.cfg.drawn = false; B.chat = []; refresh(a); await until(() => !a.vis('chat-card'), 5000, 'card to hide');
+  B.assign = [{ giver: pa.id, receiver: pc.id }, { giver: pc.id, receiver: pb.id }, { giver: pb.id, receiver: pa.id }]; B.cfg.drawn = true; refresh(a);
+  await until(() => a.vis('chat-card'), 5000, 'card to return'); ok(!/before the redo/.test(a.text('chat-log')), 'old messages came back'); ok(/No messages yet/.test(a.text('chat-log')));
+});
+test('U47', 'If sending fails the text is kept with a clear message, and sending works again once the server is back', async () => {
+  const { a } = await chatPair();
+  a.set('chat-input', 'important note'); B.down = true; a.act('chat-send'); await until(() => /Could not send/.test(a.text('chat-err')), 4000, 'error message');
+  eq(a.$('chat-input').value, 'important note', 'text must be kept'); B.down = false; a.act('chat-send'); await until(() => /important note/.test(a.text('chat-log')), 5000, 'message after recovery'); eq(a.text('chat-err'), '');
 });
 
 /* ================= runner ================= */

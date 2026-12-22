@@ -2,7 +2,7 @@
 
 Last run: 2026-12-22 against the live database (rolled back) and the app page.
 
-**Result: browser tests 37 of 37 pass. Database tests: 74 passed in one run before the draw-consistency commit; the 3 added cases (B54, B55, B62b) and the 7 changed functions were then checked in a separate rolled-back run on a database with real players (15 of 15 passed). Running all 77 together on an empty database has not been done yet; please do that first.**
+**Result: browser tests 47 of 47 pass; chat database tests 29 of 29 pass (run against the live project inside a rolled-back transaction). Main database suite: 74 passed in one run before the draw-consistency commit; the 3 cases added for it (B54, B55, B62b) and the 7 changed functions were later checked in a separate rolled-back run on a database with real players (15 of 15). Running all 77 main cases together on an empty database has not been done yet; please do that first.**
 
 ## What was not tested
 - A real Google login. It needs a person's Google account, so the Google flows are tested with a stand-in login (browser tests) and with simulated signed-in users inside the database (database tests). Do one real sign-in yourself.
@@ -141,3 +141,46 @@ Last run: 2026-12-22 against the live database (rolled back) and the app page.
 | U35 | An early anonymous player keeps their entry after Google becomes required | PASS |
 | U36 | Pixel buddy picker offers 19 distinct buddies, and the newest one can be chosen and is saved | PASS |
 | U37 | The mission card shows the budget only: no "Send by" tag or date, before or after revealing | PASS |
+| U38 | Chat is hidden before the draw, then appears for both the Santa and the giftee with two tabs | PASS |
+| U39 | A message from the Santa reaches the giftee under the Santa codename, and the reply comes back | PASS |
+| U40 | The new-message dot and "new" tag show on the other tab and clear once it is opened, and stay cleared after a reload | PASS |
+| U41 | Typing rules: Enter sends, Shift+Enter keeps a new line, blank is ignored, over 500 characters is refused with a clear message | PASS |
+| U42 | Sending more than 20 messages in a minute shows a friendly slow-down message and keeps the text | PASS |
+| U43 | Hostile text in a message is shown as plain text and never runs | PASS |
+| U44 | Codenames: the giftee always sees the Santa codename; the Santa sees the giftee codename only after pressing Reveal | PASS |
+| U45 | Each chat keeps its own unsent draft, and a message goes only to the thread it was written in | PASS |
+| U46 | Redoing the draw removes the chat: the card hides and old messages are gone when a new draw starts | PASS |
+| U47 | If sending fails the text is kept with a clear message, and sending works again once the server is back | PASS |
+
+## Chat database tests (chat.test.sql)
+| ID | Case | Result |
+|----|------|--------|
+| C01 | a player without a match has no chat | PASS |
+| C02 | a player without a match cannot send | PASS |
+| C03 | a stranger with a made-up token is refused | PASS |
+| C04 | an unknown thread name is refused | PASS |
+| C05 | a Santa can send; the text is trimmed and stored exactly otherwise | PASS |
+| C06 | the giftee sees the message as theirs=false, from the Santa's codename | PASS |
+| C07 | the Santa sees the giftee's reply, from the giftee's codename | PASS |
+| C08 | asking for messages after an id returns only the newer ones | PASS |
+| C09 | B's other thread (B gifts C) does not contain A and B's messages | PASS |
+| C10 | C reading as giftee sees only the B-C thread, which is empty | PASS |
+| C11 | C reading as Santa sees only the C-A thread, which is empty | PASS |
+| C12 | nobody outside the A-B pair can read the A-B messages | PASS |
+| C13 | a blank message is refused | PASS |
+| C14 | a message over 500 characters is refused | PASS |
+| C15 | exactly 500 characters is accepted | PASS |
+| C16 | the 21st message within a minute is refused | PASS |
+| C17 | the limit is per side, so the giftee can still reply | PASS |
+| C18 | B's state marks new messages from B's Santa and none from B's giftee | PASS |
+| C19 | A's state marks new messages from A's giftee and none from A's Santa | PASS |
+| C20 | C has no new messages in either thread | PASS |
+| C21 | get_state carries only message ids, never message text | PASS |
+| C22 | anonymous visitors cannot read the chat table | PASS |
+| C23 | signed-in users cannot read the chat table directly either | PASS |
+| C24 | the internal chat_thread helper cannot be called from outside | PASS |
+| C25 | no organizer function can read or write chat messages | PASS |
+| C26 | with Google required, a device token alone cannot read chat | PASS |
+| C27 | with Google required, the signed-in account reads its chat from any device | PASS |
+| C28 | there are messages before the redo | PASS |
+| C29 | redoing the draw deletes every chat message | PASS |

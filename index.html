@@ -175,6 +175,23 @@ a.shop:hover{background:#ffbf9f}
 .sealed-row .hint{font-weight:700}
 @media (max-width:640px){.sealed-row{grid-template-columns:minmax(0,1fr)}}
 .reveal-note{background:var(--butter);border:3px solid var(--ink);border-radius:12px;padding:10px 14px;font-weight:700;margin-bottom:20px}
+/* chat */
+.tabs{display:flex;gap:8px;flex-wrap:wrap}
+.tab{font-family:var(--font-pixel);font-weight:700;font-size:15px;background:#fff;border:3px solid var(--ink);border-radius:10px;padding:6px 12px;min-height:40px;cursor:pointer;display:inline-flex;align-items:center;gap:8px;text-align:left;overflow-wrap:anywhere}
+.tab:hover{background:var(--pink-soft)}
+.tab[aria-pressed=true]{background:var(--butter);box-shadow:0 0 0 3px var(--pink-deep)}
+.dot{display:inline-block;width:12px;height:12px;background:var(--pink-deep);border:2px solid var(--ink);flex:none}
+.chatlog{height:280px;overflow-y:auto;border:3px solid var(--ink);border-radius:12px;background:#fbf7ff;padding:10px;display:flex;flex-direction:column;gap:10px}
+.m{display:flex;flex-direction:column;gap:2px;max-width:88%}
+.m.mine{align-self:flex-end;align-items:flex-end}
+.m.theirs{align-self:flex-start;align-items:flex-start}
+.m .meta{font-size:12px;font-weight:700;color:var(--muted)}
+.m .bub{padding:6px 12px;border:3px solid var(--ink);border-radius:12px;font-weight:700;white-space:pre-wrap;overflow-wrap:anywhere;text-align:left}
+.m.mine .bub{background:var(--pink-soft)}
+.m.theirs .bub{background:var(--lilac)}
+.chatform{display:flex;gap:10px;align-items:flex-end}
+.chatform textarea{flex:1 1 auto;min-width:0;resize:vertical;min-height:52px}
+.sr{position:absolute;left:-9999px}
 .foot{text-align:center;font-weight:700;font-size:14px;padding:4px 0 24px}
 .foot a{color:var(--ink)}
 .stat{display:flex;gap:10px;flex-wrap:wrap}
@@ -314,6 +331,25 @@ a.shop:hover{background:#ffbf9f}
         <section id="mission-card" class="win" hidden>
           <h2 class="win-title lilac">My mission<span class="dots" aria-hidden="true"><i></i><i></i><i></i></span></h2>
           <div class="win-body mission" id="mission-body"></div>
+        </section>
+
+        <section id="chat-card" class="win" hidden>
+          <h2 class="win-title">Secret chat<span class="pill warn" id="chat-new" hidden style="margin-left:auto">new</span></h2>
+          <div class="win-body chat">
+            <div class="tabs" role="group" aria-label="Choose a chat">
+              <button type="button" class="tab" id="tab-santa" data-act="chat-tab" data-t="santa" aria-pressed="true"><span id="tab-santa-label">To my giftee</span><span class="dot" id="dot-santa" role="img" aria-label="new message" hidden></span></button>
+              <button type="button" class="tab" id="tab-giftee" data-act="chat-tab" data-t="giftee" aria-pressed="false"><span id="tab-giftee-label">From my Santa</span><span class="dot" id="dot-giftee" role="img" aria-label="new message" hidden></span></button>
+            </div>
+            <p class="hint" id="chat-with"></p>
+            <div id="chat-log" class="chatlog" role="log" aria-live="polite" tabindex="0"></div>
+            <div class="chatform">
+              <label for="chat-input" class="sr">Your message</label>
+              <textarea id="chat-input" rows="2" maxlength="500" placeholder="Write a message. Enter sends, Shift+Enter adds a line."></textarea>
+              <button type="button" class="btn go" id="chat-send" data-act="chat-send">Send</button>
+            </div>
+            <p class="err" id="chat-err" role="alert"></p>
+            <p class="note">Chats stay between the two codenames, and the organizer cannot read them. Be kind, and keep real names and contact details to yourself unless you choose to share them.</p>
+          </div>
         </section>
 
         <section id="party-card" class="win">
@@ -723,7 +759,7 @@ function renderOrg(){
   $('redo-btn').textContent = S.confirmRedo ? 'Click again to redo the draw' : 'Redo the draw';
   $('redo-cancel').hidden = !(c.drawn && S.confirmRedo);
   $('org-note').textContent = c.drawn
-    ? 'Everyone can now reveal their match. Redoing the draw clears all current matches and opens joining again.'
+    ? 'Everyone can now reveal their match. Redoing the draw clears all current matches and chat messages and opens joining again.'
     : (n < 3 ? 'You need at least 3 players before you can draw.' : 'Each player gets exactly one person to gift, and nobody draws themselves. Pairings are kept secret from everyone, including you.');
   setHtml($('org-players'), n ? S.players.slice().sort((a, b) => (a.joinedAt || 0) - (b.joinedAt || 0)).map(p => {
     const asking = S.confirmRemove === p.id;
@@ -777,7 +813,7 @@ function renderAll(){
   }
   renderHero();
   if (!ready) return;
-  renderProfile(); renderWish(); renderMission(); renderParty(); renderOrg(); renderRevealNote(); renderAuth();
+  renderProfile(); renderWish(); renderMission(); renderParty(); renderOrg(); renderRevealNote(); renderAuth(); renderChat();
 }
 function banner(msg){ const b = $('banner'); b.textContent = msg || ''; b.hidden = !msg; }
 function fail(e){ console.error(e); banner('Something went wrong talking to the game server. Reload the page. If it keeps happening, tell the organizer. (' + (e && e.message ? e.message : 'unknown error') + ')'); }
@@ -831,6 +867,7 @@ function loadAll(){
         S.sealed = null;
         S.confirmReveal = false;
         S.confirmRedo = false;
+        resetChat();
       }
       if (roundChanged || (S.assign?.to || null) !== (d.assign || null) || S.uid !== (d.me || null)) S.revealed = false;
       S.cfg = cfg;
@@ -838,6 +875,7 @@ function loadAll(){
       S.uid = d.me || null;
       S.myRealName = d.me_real_name || '';
       S.assign = d.assign ? { to: d.assign } : null;
+      C.marks = { santa: d.chat ? d.chat.santa : null, giftee: d.chat ? d.chat.giftee : null };
       S.cfgReady = true; S.playersReady = true;
       banner('');
       renderAll();
@@ -853,6 +891,87 @@ async function checkOrganizer(){
   if (!k) return;
   try { S.isAdmin = !!(await rpc('is_organizer', { p_key: k })); } catch (e){ S.isAdmin = false; }
   if (!S.isAdmin) store.del('santa_org');
+}
+
+/* ---------- private chat between a Santa and their giftee ---------- */
+const C = { t: 'santa', msgs: { santa: [], giftee: [] }, last: { santa: 0, giftee: 0 }, who: { santa: '', giftee: '' }, marks: { santa: null, giftee: null }, sending: false, draft: { santa: '', giftee: '' }, ready: false, busy: { santa: false, giftee: false }, again: { santa: false, giftee: false }, stick: true };
+const fmtTime = at => { const d = new Date(at); return isNaN(d) ? '' : d.toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }); };
+function chatAvailable(){ return !!(me() && S.cfg.drawn && S.assign); }
+const seenKey = t => 'chat_seen_' + S.uid + '_' + t;
+const seenId = t => parseInt(store.get(seenKey(t)) || '0', 10) || 0;
+function markSeen(t){
+  const ids = C.msgs[t].filter(m => !m.mine).map(m => m.id);
+  const top = ids.length ? Math.max.apply(null, ids) : 0;
+  if (top > seenId(t)) store.set(seenKey(t), String(top));
+}
+function chatUnread(t){ return t !== C.t && C.marks[t] != null && C.marks[t] > seenId(t); }
+function resetChat(){
+  C.msgs = { santa: [], giftee: [] }; C.last = { santa: 0, giftee: 0 }; C.who = { santa: '', giftee: '' };
+  C.ready = false; C.t = 'santa'; C.stick = true; C.draft = { santa: '', giftee: '' };
+  $('chat-input').value = '';
+}
+function chatName(t){ return t === 'santa' ? (S.revealed && C.who.santa ? C.who.santa : 'your giftee') : (C.who.giftee || 'your Secret Santa'); }
+function renderChatLog(){
+  const log = $('chat-log'), list = C.msgs[C.t];
+  const atBottom = C.stick || (log.scrollHeight - log.scrollTop - log.clientHeight < 40);
+  const name = chatName(C.t);
+  setHtml(log, list.length
+    ? list.map(m => '<div class="m ' + (m.mine ? 'mine' : 'theirs') + '"><span class="meta">' + (m.mine ? 'You' : esc(name)) + ' &middot; ' + esc(fmtTime(m.at)) + '</span><div class="bub">' + esc(m.body) + '</div></div>').join('')
+    : '<p class="hint">No messages yet. Say hi!</p>');
+  if (atBottom){ log.scrollTop = log.scrollHeight; C.stick = false; }
+}
+function renderChat(){
+  const avail = chatAvailable();
+  $('chat-card').hidden = !avail;
+  if (!avail){ if (C.ready) resetChat(); return; }
+  if (!C.ready){ C.ready = true; loadChat('santa'); loadChat('giftee'); }
+  $('tab-santa').setAttribute('aria-pressed', String(C.t === 'santa'));
+  $('tab-giftee').setAttribute('aria-pressed', String(C.t === 'giftee'));
+  $('tab-santa-label').textContent = 'To my giftee' + (S.revealed && C.who.santa ? ': ' + C.who.santa : '');
+  $('tab-giftee-label').textContent = 'From my Santa' + (C.who.giftee ? ': ' + C.who.giftee : '');
+  const ds = chatUnread('santa'), dg = chatUnread('giftee');
+  $('dot-santa').hidden = !ds; $('dot-giftee').hidden = !dg; $('chat-new').hidden = !(ds || dg);
+  $('chat-with').textContent = C.t === 'santa'
+    ? 'Private chat with ' + chatName('santa') + ', the person you are gifting. Only the two of you can read it.'
+    : 'Private chat with ' + chatName('giftee') + ', your Secret Santa. Only the two of you can read it.';
+  $('chat-send').disabled = C.sending;
+  renderChatLog();
+}
+async function loadChat(t){
+  if (C.busy[t]){ C.again[t] = true; return; }
+  C.busy[t] = true;
+  try {
+    do {
+      C.again[t] = false;
+      if (!chatAvailable()) return;
+      const d = await rpc('chat_get', { p_token: TOKEN, p_as: t, p_after: C.last[t] });
+      if (!chatAvailable()) return;
+      const fresh = (d.messages || []).filter(m => m.id > C.last[t]);
+      if (fresh.length){ C.msgs[t] = C.msgs[t].concat(fresh); C.last[t] = fresh[fresh.length - 1].id; }
+      if (d.with) C.who[t] = d.with;
+      if (t === C.t) markSeen(t);
+      renderChat();
+    } while (C.again[t]);
+  } catch (e){ console.error(e); }
+  finally { C.busy[t] = false; }
+}
+async function sendChat(){
+  if (C.sending) return;
+  const input = $('chat-input'), err = $('chat-err'); err.textContent = '';
+  const text = input.value.trim();
+  if (!text) return;
+  const t = C.t; C.sending = true; $('chat-send').disabled = true;
+  try {
+    await rpc('chat_send', { p_token: TOKEN, p_as: t, p_body: text });
+    input.value = ''; C.stick = true;
+  } catch (e){
+    err.textContent = e.code === '23514' ? 'Messages need 1 to 500 characters.'
+      : /slow_down/.test(e.message) ? 'Slow down a little: you can send 20 messages a minute.'
+      : /no_match|not_joined/.test(e.message) ? 'Chat is not available right now.'
+      : 'Could not send. Try again.';
+    console.error(e);
+  } finally { C.sending = false; $('chat-send').disabled = false; }
+  await loadChat(t);
 }
 
 /* ---------- actions ---------- */
@@ -1065,8 +1184,8 @@ document.addEventListener('click', ev => {
   else if (a === 'del-wish') delWish(+b.dataset.i);
   else if (a === 'edit-wish') startWishEdit(+b.dataset.i);
   else if (a === 'cancel-wish-edit'){ stopWishEdit(); renderWish(); }
-  else if (a === 'reveal'){ S.revealed = true; renderMission(); }
-  else if (a === 'hide'){ S.revealed = false; renderMission(); }
+  else if (a === 'reveal'){ S.revealed = true; renderMission(); renderChat(); }
+  else if (a === 'hide'){ S.revealed = false; renderMission(); renderChat(); }
   else if (a === 'save-cfg') saveSettings();
   else if (a === 'draw') runDraw();
   else if (a === 'redo') redoDraw();
@@ -1081,10 +1200,13 @@ document.addEventListener('click', ev => {
   else if (a === 'reveal-cancel'){ S.confirmReveal = false; renderSealed(); }
   else if (a === 'reveal-go') revealGo();
   else if (a === 'seal-hide'){ S.sealed = null; renderSealed(); }
+  else if (a === 'chat-tab'){ C.draft[C.t] = $('chat-input').value; C.t = b.dataset.t === 'giftee' ? 'giftee' : 'santa'; $('chat-input').value = C.draft[C.t] || ''; $('chat-err').textContent = ''; markSeen(C.t); C.stick = true; renderChat(); loadChat(C.t); $('chat-input').focus(); }
+  else if (a === 'chat-send') sendChat();
 });
 $('wish-input').addEventListener('keydown', e => { if (e.key === 'Enter'){ e.preventDefault(); addWish(); } });
 $('wish-link').addEventListener('keydown', e => { if (e.key === 'Enter'){ e.preventDefault(); addWish(); } });
 ['wish-input', 'wish-link'].forEach(id => $(id).addEventListener('keydown', e => { if (e.key === 'Escape' && S.editIdx !== null && !S.wbusy){ stopWishEdit(); renderWish(); } }));
+$('chat-input').addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing){ e.preventDefault(); sendChat(); } });
 $('org-key').addEventListener('keydown', e => { if (e.key === 'Enter'){ e.preventDefault(); unlockOrganizer(); } });
 $('codename').addEventListener('keydown', e => { if (e.key === 'Enter'){ e.preventDefault(); if (!$('join-btn').disabled) saveProfile(); } });
 $('codename').addEventListener('input', () => { $('preview-nm').textContent = $('codename').value.trim() || 'Your codename'; syncJoinBtn(); });
@@ -1099,7 +1221,8 @@ async function boot(){
   await loadAll();
   clearTimeout(slow);
   setInterval(() => { if (!document.hidden) loadAll(); }, 8000);
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) loadAll(); });
+  setInterval(() => { if (!document.hidden && chatAvailable()) loadChat(C.t); }, 4000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden){ loadAll(); if (chatAvailable()) loadChat(C.t); } });
 }
 boot();
 })();

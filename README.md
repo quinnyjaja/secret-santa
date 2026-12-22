@@ -12,6 +12,7 @@ It is one static page plus a Postgres database. No build step, no framework, no 
 | Enter a real name (stored sealed) and promise the codename is not it | Edit title, welcome text, budget and dates |
 | Wishlist: up to 10 items, add, edit, remove, optional Shopee link | Remove a player (before the draw) |
 | After the draw: press Reveal to see your match and their wishlist | Draw names (needs 3+ players) and redo the draw |
+| After the draw: chat privately with your giftee and with your Secret Santa (shown by codename, 500 characters per message, 20 per minute) | Cannot read chats. Redoing the draw deletes them |
 | Optional Google sign-in so an entry can be opened from any device | Switch "Google sign-in required" on or off |
 | | Open the sealed real names on or after the event day, behind a warning. Players are told it was opened |
 
@@ -21,7 +22,7 @@ It is one static page plus a Postgres database. No build step, no framework, no 
 browser (index.html, vanilla JS)
    |  HTTPS: POST /rest/v1/rpc/<function>   (the only thing the page ever calls)
    v
-Supabase PostgREST  -->  14 SECURITY DEFINER SQL functions  -->  3 locked tables
+Supabase PostgREST  -->  17 SECURITY DEFINER SQL functions  -->  4 locked tables
                                   (all rules live here)           (RLS on, no policies, no grants)
 Optional: Supabase Auth with the Google provider (only used to identify a player across devices)
 ```
@@ -45,7 +46,8 @@ terms.html                plain-language terms of service (Google's Branding pag
 favicon.svg / .ico / -32.png, apple-touch-icon.png   the pixel gift-box tab and home-screen icon
 supabase/schema.sql        the complete database: tables, locks, functions, permissions
 tests/backend.test.sql     77 database tests (run in the Supabase SQL editor, rolls itself back)
-tests/e2e.html             37 browser tests (drives the real page against an in-memory fake backend)
+tests/chat.test.sql        29 database tests for the Santa and giftee chat (safe to run next to real players)
+tests/e2e.html             47 browser tests (drives the real page against an in-memory fake backend)
 tests/run-ui-tests.sh      serves the browser tests
 tests/TEST_CASES.md        every test case in plain English with its result
 ```
@@ -70,12 +72,14 @@ tests/TEST_CASES.md        every test case in plain English with its result
 **Database tests** (needs your Supabase project, touches nothing permanently):
 paste `tests/backend.test.sql` into the SQL editor and run it. It builds fake users and players inside one transaction and always ends with an error whose message is the report (that is how it rolls everything back). Lines start with `PASS` or `FAIL`. Expected: `77 passed, 0 failed`. It refuses to run if real players already exist.
 
+**Chat database tests** (same way, but safe next to real players because it builds its own fake players and pairing): paste `tests/chat.test.sql` into the SQL editor and run it. The error message is the report; expected: `29 passed, 0 failed`.
+
 **Browser tests** (no database, no network, no Google account):
 ```
 cd tests
 ./run-ui-tests.sh
 ```
-Open the printed address. The page runs the real `index.html` in iframes against an in-memory fake of the backend and finishes in about two minutes. The tab title becomes `DONE 37/37` and the table lists each case. Needs Python 3 and a desktop browser.
+Open the printed address (the chat tests drive two people at once). The page runs the real `index.html` in iframes against an in-memory fake of the backend and finishes in about two minutes. The tab title becomes `DONE 47/47` and the table lists each case. Needs Python 3 and a desktop browser.
 
 Both suites were green when this package was made. `tests/TEST_CASES.md` lists every case.
 
@@ -91,6 +95,7 @@ These are the parts that matter if something goes wrong. Please try to break the
 6. **Injection and XSS.** Codenames, wishlist text and links are shown with escaping or `textContent`; links only render if they match the Shopee list. Try hostile text in every field, including very long text (there is deliberately no length limit on codename or real name).
 7. **Draw fairness.** `admin_draw` described above. Check the statistical claim if you care: 500 draws with 8 players produced no self-draws, no swaps, and each person drew each other person between 50 and 87 times (about 71 expected).
 8. **Concurrency.** Two wishlist edits at once, joining while a draw runs, two organizers acting together.
+9. **Chat.** A thread belongs to one assignment and only its giver and receiver can use it (`chat_thread`, `chat_get`, `chat_send`). Try to read, write or guess into someone else's thread, from the organizer's side too. Both sides see each other's codename (a deliberate choice). There is no moderation because nobody but the two people can read a thread; limits are 500 characters and 20 messages a minute per side.
 
 ## Known limits and things not covered
 
