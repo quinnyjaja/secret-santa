@@ -40,6 +40,7 @@ Key design choices worth knowing before you read the code:
 
 ```
 index.html                 the whole app (HTML + CSS + JS in one file)
+privacy.html              privacy policy page (Google asks for one before a sign-in app can go public); edit the contact line to suit you
 supabase/schema.sql        the complete database: tables, locks, functions, permissions
 tests/backend.test.sql     77 database tests (run in the Supabase SQL editor, rolls itself back)
 tests/e2e.html             37 browser tests (drives the real page against an in-memory fake backend)
