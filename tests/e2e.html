@@ -166,7 +166,8 @@ function installFakes(scenario){
     return json(404, {});
   };
   const user = scenario.user;
-  window.supabase = { createClient(){ return { auth: {
+  if (scenario.ua) Object.defineProperty(navigator, 'userAgent', { get: () => scenario.ua });
+  window.supabase = { createClient(u, k, opts){ parentWin.AUTH_OPTS = opts; return { auth: {
     getSession: async () => ({ data: { session: user ? { access_token: 'tok:' + user.id, user: { id: user.id, email: 'x@example.test', user_metadata: { full_name: user.name } } } : null } }),
     onAuthStateChange(){},
     signInWithOAuth: async o => { parentWin.OAUTH.push(o); return { error: null }; },
@@ -174,8 +175,9 @@ function installFakes(scenario){
   } }; } };
 }
 const OAUTH = [];
+let AUTH_OPTS = null;
 /* top-level const is not visible as window.X, and the app frames read these through window.parent */
-window.B = B; window.Fail = Fail; window.OAUTH = OAUTH;
+window.B = B; window.Fail = Fail; window.OAUTH = OAUTH; window.AUTH_OPTS = null;
 
 /* ================= tiny test framework ================= */
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -195,7 +197,7 @@ async function openApp(o = {}){
   if (o.clear !== false) localStorage.clear();
   const f = document.createElement('iframe');
   f.style.cssText = 'width:' + (o.width || 1100) + 'px;height:' + (o.height || 900) + 'px;border:0';
-  f.srcdoc = buildHtml({ user: o.user || null });
+  f.srcdoc = buildHtml({ user: o.user || null, ua: o.ua || '' });
   document.getElementById('box').appendChild(f);
   await new Promise(r => { f.onload = r; });
   const app = {
@@ -603,6 +605,40 @@ test('U49', 'The hide choice is remembered after reloading, and the button is hi
   eq(b.doc.querySelectorAll('#party-list li').length, 1, 'still hidden after reopening the page'); eq(b.text('party-toggle'), 'Show other players');
   B.players = B.players.filter(p => p.codename === 'Cloud Nine'); b.win.document.dispatchEvent(new b.win.Event('visibilitychange')); await sleep(600);
   ok(!b.vis('party-toggle'), 'no button when there is nobody else');
+});
+
+test('U50', 'The player list gives no sign of which entry is mine (no highlight, no "You")', async () => {
+  B.seed(['Mochi', 'Luna']); const a = await openApp(); await a.join('Cloud Nine', 'Pham Lan');
+  const rows = [...a.doc.querySelectorAll('#party-list li')]; eq(rows.length, 3);
+  ok(rows.every(li => li.className === ''), 'every row should carry the same (empty) class, got ' + rows.map(li => JSON.stringify(li.className)).join(','));
+  ok(!/\bYou\b/i.test(a.text('party-list')), 'list text still says You: ' + a.text('party-list'));
+  eq(new Set(rows.map(li => getComputedStyle(li).backgroundColor)).size, 1, 'rows should all have the same background');
+});
+test('U51', 'Google sign-in uses the implicit flow, so it works when the sign-in finishes in a different browser than it started in', async () => {
+  B.cfg.require_google = true; B.googleEnabled = true;
+  const a = await openApp(); ok(a.vis('gate'));
+  ok(window.AUTH_OPTS && window.AUTH_OPTS.auth, 'createClient should receive auth options');
+  eq(window.AUTH_OPTS.auth.flowType, 'implicit', 'PKCE needs the same browser to start and finish, which phones do not guarantee');
+  eq(window.AUTH_OPTS.auth.detectSessionInUrl, true);
+});
+test('U52', 'Inside a chat app browser the sign-in card explains how to open the link in Chrome or Safari; a normal browser does not see that note', async () => {
+  B.cfg.require_google = true; B.googleEnabled = true;
+  const UAS = {
+    zalo: 'Mozilla/5.0 (Linux; Android 13; SM-S918B Build/TP1A; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/120.0 Mobile Safari/537.36 Zalo/23.12',
+    messengerIos: 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_2 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/21C62 [FBAN/FBIOS;FBAV/450.0]',
+    iosWebview: 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_2 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148'
+  };
+  for (const k of Object.keys(UAS)) { const a = await openApp({ ua: UAS[k] }); ok(a.vis('gate') && a.vis('inapp-note'), k + ' should show the note'); ok(/^https?:/.test(a.text('inapp-url')) || a.text('inapp-url').length > 0, k + ' should print the link'); ok(a.doc.querySelector('[data-act="copy-link"]'), 'copy button'); ok(!a.$('gate-btn').disabled, 'the Google button must stay usable'); a.f.remove(); }
+  const safari = await openApp({ ua: 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_2 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.2 Mobile/15E148 Safari/604.1' }); ok(safari.vis('gate') && !safari.vis('inapp-note'), 'iPhone Safari should not see the note'); safari.f.remove();
+  const chrome = await openApp({ ua: 'Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Mobile Safari/537.36' }); ok(chrome.vis('gate') && !chrome.vis('inapp-note'), 'Android Chrome should not see the note');
+});
+test('U53', 'My player card is collapsed by default (no avatar or codename on screen), a button shows and hides it, and a reload hides it again', async () => {
+  B.seed(['Mochi']); const a = await openApp(); await a.join('Cloud Nine', 'Pham Lan');
+  ok(a.vis('me-card'), 'card itself is there'); ok(!a.vis('me-body'), 'details must be collapsed after joining'); eq(a.text('me-toggle'), 'Show my player'); eq(a.$('me-toggle').getAttribute('aria-expanded'), 'false');
+  ok(a.$('me-body').offsetParent === null, 'details must not be visible on screen');
+  a.act('toggle-me'); ok(a.vis('me-body') && a.$('me-body').offsetParent !== null, 'details visible after Show'); eq(a.text('me-nm'), 'Cloud Nine'); eq(a.text('me-toggle'), 'Hide my player'); eq(a.$('me-toggle').getAttribute('aria-expanded'), 'true');
+  a.act('toggle-me'); ok(!a.vis('me-body'), 'hidden again after Hide');
+  a.act('toggle-me'); const b = await openApp({ clear: false }); await until(() => b.vis('me-card'), 3000, 'reload'); ok(!b.vis('me-body'), 'a reload must hide it again, nothing is remembered');
 });
 
 /* ================= runner ================= */

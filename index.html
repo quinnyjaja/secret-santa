@@ -127,6 +127,7 @@ input::placeholder,textarea::placeholder{color:#7d739f}
 .px{display:block;image-rendering:pixelated}
 
 /* me */
+#inapp-note>div{margin:0 0 10px;overflow-wrap:anywhere}
 .me{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
 .me .nm{font-weight:800;font-size:22px;overflow-wrap:anywhere}
 .me .who{display:flex;flex-direction:column;flex:1 1 160px;min-width:0}
@@ -150,7 +151,6 @@ a.shop:hover{background:#ffbf9f}
 /* party */
 .party{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:10px;list-style:none;margin:0;padding:0}
 .party li{border:3px solid var(--ink);border-radius:12px;background:#fff;padding:10px 6px;display:flex;flex-direction:column;align-items:center;gap:4px;text-align:center}
-.party li.you{background:var(--pink-soft)}
 .party .nm{font-weight:800;overflow-wrap:anywhere;line-height:1.2}
 .party .sub{font-size:13px;font-weight:700;color:var(--muted)}
 .party .btn{margin-top:4px}
@@ -236,6 +236,11 @@ a.shop:hover{background:#ffbf9f}
       <p>Sign in with your Google account to join.</p>
       <div class="row"><button type="button" class="btn go" id="gate-btn" data-act="google-in">Continue with Google</button></div>
       <p class="err" id="gate-err" role="alert"></p>
+      <div id="inapp-note" class="hint" hidden>
+        <div>It looks like you opened this inside a chat app. Google does not allow sign-in there. Open the link in Chrome or Safari instead: tap the menu (three dots or the share icon) and choose "Open in browser", or copy the link below and paste it into your browser.</div>
+        <div id="inapp-url" class="hint"></div>
+        <div class="row"><button type="button" class="btn small alt" id="copy-link" data-act="copy-link">Copy link</button></div>
+      </div>
     </div>
   </section>
 
@@ -292,16 +297,20 @@ a.shop:hover{background:#ffbf9f}
         <section id="me-card" class="win" hidden>
           <h2 class="win-title">Your player<span class="dots" aria-hidden="true"><i></i><i></i><i></i></span></h2>
           <div class="win-body">
-            <div class="me">
-              <span id="me-av"></span>
-              <div class="who"><span class="hint">Playing as</span><span class="nm" id="me-nm"></span></div>
-              <button type="button" class="btn alt small" data-act="edit-profile">Edit</button>
+            <p class="hint" id="me-hint">Hidden so nobody looking at your screen can see which player is you.</p>
+            <div class="row"><button type="button" class="btn small alt" id="me-toggle" data-act="toggle-me" aria-expanded="false" aria-controls="me-body">Show my player</button></div>
+            <div id="me-body" hidden>
+              <div class="me">
+                <span id="me-av"></span>
+                <div class="who"><span class="hint">Playing as</span><span class="nm" id="me-nm"></span></div>
+                <button type="button" class="btn alt small" data-act="edit-profile">Edit</button>
+              </div>
+              <div class="row" id="leave-row">
+                <button type="button" class="btn small danger" id="leave-btn" data-act="leave">Leave game</button>
+                <button type="button" class="btn small alt" id="leave-cancel" data-act="leave-cancel" hidden>Keep me in</button>
+              </div>
             </div>
-            <div class="row" id="leave-row">
-              <button type="button" class="btn small danger" id="leave-btn" data-act="leave">Leave game</button>
-              <button type="button" class="btn small alt" id="leave-cancel" data-act="leave-cancel" hidden>Keep me in</button>
             </div>
-          </div>
         </section>
 
         <section id="wish-card" class="win" hidden>
@@ -664,6 +673,8 @@ function renderProfile(){
   if (mine){
     $('me-av').innerHTML = avatar(mine.sprite | 0, mine.color | 0, 7);
     $('me-nm').textContent = mine.codename;
+    $('me-body').hidden = !S.meOpen; $('me-hint').hidden = !!S.meOpen;
+    $('me-toggle').textContent = S.meOpen ? 'Hide my player' : 'Show my player'; $('me-toggle').setAttribute('aria-expanded', S.meOpen ? 'true' : 'false');
     $('leave-btn').hidden = drawn;
     $('leave-btn').textContent = S.confirmLeave ? 'Click again to leave' : 'Leave game';
     $('leave-cancel').hidden = !S.confirmLeave;
@@ -744,8 +755,9 @@ function renderParty(){
   $('party-note').textContent = others + (others === 1 ? ' other player is' : ' other players are') + ' hidden on this device.';
   $('party-list').innerHTML = ps.map(p => {
     const n = (p.wishlist || []).length;
-    return '<li class="'+(p.id === S.uid ? 'you' : '')+'">'+avatar(p.sprite | 0, p.color | 0, 6)
-      +'<span class="nm">'+esc(p.codename)+'</span><span class="sub">'+(p.id === S.uid ? 'You, ' : '')+n+(n === 1 ? ' wish' : ' wishes')+'</span></li>';
+    /* every row looks the same on purpose: nothing marks which one is "me", so a person glancing at the screen cannot tell */
+    return '<li>'+avatar(p.sprite | 0, p.color | 0, 6)
+      +'<span class="nm">'+esc(p.codename)+'</span><span class="sub">'+n+(n === 1 ? ' wish' : ' wishes')+'</span></li>';
   }).join('');
 }
 function renderOrg(){
@@ -818,7 +830,9 @@ function renderAll(){
   $('gate').hidden = !locked;
   if (locked){
     $('gate-btn').disabled = !S.googleOn;
-    $('gate-err').textContent = S.googleOn ? '' : 'Google sign-in is not ready yet. Please ask the organizer.';
+    $('gate-err').textContent = S.googleOn ? (S.authMsg || '') : 'Google sign-in is not ready yet. Please ask the organizer.';
+    const app = inAppBrowser(); $('inapp-note').hidden = !app;
+    if (app) $('inapp-url').textContent = location.origin + location.pathname;
   }
   renderHero();
   if (!ready) return;
@@ -1154,7 +1168,10 @@ async function initAuth(){
     S.googleOn = !!(st && st.external && st.external.google);
   } catch (e){ S.googleOn = false; }
   if (!S.googleOn) return;
-  sbAuth = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY, { auth: { flowType: 'pkce', persistSession: true, autoRefreshToken: true, detectSessionInUrl: true } });
+  /* 'implicit', not 'pkce': PKCE keeps a secret in the browser that STARTS the sign-in and needs the same browser to FINISH it.
+     On phones the link usually opens inside Zalo/Messenger/Teams and Google hands the return trip to Safari or Chrome, so the
+     secret was missing and the page silently stayed signed out. Implicit carries the session in the return link itself. */
+  sbAuth = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY, { auth: { flowType: 'implicit', persistSession: true, autoRefreshToken: true, detectSessionInUrl: true } });
   sbAuth.auth.onAuthStateChange((ev, s) => { S.accessToken = s ? s.access_token : ''; });
   try {
     const got = await sbAuth.auth.getSession();
@@ -1166,6 +1183,25 @@ async function initAuth(){
       try { await rpc('link_google', { p_token: TOKEN }); } catch (e){ console.error(e); }
     }
   } catch (e){ console.error(e); }
+  /* never fail silently: say what went wrong, then clean the address bar */
+  try {
+    const q = new URLSearchParams(location.search), h = new URLSearchParams(location.hash.replace(/^#/, ''));
+    const bad = q.get('error_description') || h.get('error_description') || q.get('error') || h.get('error');
+    if (bad) S.authMsg = 'Google sign-in did not finish (' + bad + '). Please tap the button and try again.';
+    else if (!S.google && (q.get('code') || h.get('access_token'))) S.authMsg = 'Google sign-in was interrupted. Please tap the button and try again.';
+    if (S.authMsg || q.get('code') || q.get('error') || h.get('error')) history.replaceState(null, '', location.pathname);
+  } catch (e){ console.error(e); }
+}
+/* Google refuses sign-in inside the built-in browsers of chat apps (Zalo, Messenger, Facebook, Instagram, Teams, Slack, TikTok, Line, WeChat, Android WebView) */
+function inAppBrowser(){
+  const ua = navigator.userAgent || '';
+  if (/FBAN|FBAV|FB_IAB|Instagram|Zalo|Messenger|Line\/|MicroMessenger|Snapchat|TikTok|musical_ly|Teams|Slack|; wv\)/i.test(ua)) return true;
+  return /iPhone|iPad|iPod/.test(ua) && !/Safari\//.test(ua);
+}
+async function copyLink(){
+  const url = location.origin + location.pathname, b = $('copy-link');
+  try { await navigator.clipboard.writeText(url); b.textContent = 'Link copied'; }
+  catch (e){ b.textContent = 'Press and hold the link above to copy it'; }
 }
 async function googleIn(){
   const err = $('auth-err'); err.textContent = ''; $('gate-err').textContent = '';
@@ -1185,6 +1221,7 @@ document.addEventListener('click', ev => {
   if (a === 'pick-sprite'){ S.sprite = +b.dataset.i; paintPickers(); }
   else if (a === 'pick-color'){ S.color = +b.dataset.i; paintPickers(); }
   else if (a === 'save-profile') saveProfile();
+  else if (a === 'toggle-me'){ S.meOpen = !S.meOpen; renderProfile(); }
   else if (a === 'edit-profile'){ S.editing = true; S.formKey = ''; renderAll(); }
   else if (a === 'cancel-edit'){ S.editing = false; S.formKey = ''; renderAll(); }
   else if (a === 'leave') leaveGame();
@@ -1203,6 +1240,7 @@ document.addEventListener('click', ev => {
   else if (a === 'remove') removePlayer(b.dataset.id);
   else if (a === 'unlock') unlockOrganizer();
   else if (a === 'google-in') googleIn();
+  else if (a === 'copy-link') copyLink();
   else if (a === 'toggle-require') toggleRequire();
   else if (a === 'google-out') googleOut();
   else if (a === 'lock') lockOrganizer();

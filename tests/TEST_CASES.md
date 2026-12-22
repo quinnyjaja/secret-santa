@@ -151,6 +151,12 @@ Last run: 2026-12-22 against the live database (rolled back) and the app page.
 | U45 | Each chat keeps its own unsent draft, and a message goes only to the thread it was written in | PASS |
 | U46 | Redoing the draw removes the chat: the card hides and old messages are gone when a new draw starts | PASS |
 | U47 | If sending fails the text is kept with a clear message, and sending works again once the server is back | PASS |
+| U48 | Hide/Show other players button on the player list | PASS |
+| U49 | The hide choice is remembered after reloading, and the button is hidden when you are alone | PASS |
+| U50 | The player list gives no sign of which entry is mine (no highlight, no "You") | PASS |
+| U51 | Google sign-in uses the implicit flow, so it still works when sign-in finishes in a different browser than it started in (phones) | PASS |
+| U52 | Inside a chat-app browser the sign-in card explains how to open the link in Chrome or Safari; normal browsers do not see the note | PASS |
+| U53 | My player card is collapsed by default, a button shows and hides it, and a reload hides it again | PASS |
 
 ## Chat database tests (chat.test.sql)
 | ID | Case | Result |
