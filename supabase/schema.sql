@@ -196,7 +196,7 @@ end $$;
 revoke all on function public.chat_thread(uuid, text) from public, anon, authenticated;
 
 -- Messages in my thread newer than p_after (the latest 100 if there are more). 'mine' says who wrote it.
--- 'with' is the codename of the other person in the thread.
+-- 'with' is the giftee's codename when I am the Santa, and null when I am the giftee (a giftee never learns their Santa).
 create function public.chat_get(p_token uuid, p_as text, p_after bigint default 0) returns json
 language plpgsql stable security definer set search_path = public as $$
 declare t uuid := public.chat_thread(p_token, p_as); mine_is_giver boolean := (p_as = 'santa'); res json;
@@ -223,6 +223,7 @@ begin
   end if;
   insert into public.chat_messages (giver_id, from_giver, body) values (t, g, b) returning id, created_at into new_id, sent_at;
   return json_build_object('id', new_id, 'mine', true, 'body', b, 'at', sent_at);
+end $$;
 
 -- ---------------------------------------------------------------- organizer functions (all need the organizer key)
 create function public.admin_update_config(p_key text, p_title text, p_blurb text, p_budget text, p_join date, p_gift date) returns void
