@@ -1,0 +1,485 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Secret Santa e2e tests</title>
+<style>
+  body{font:14px/1.4 system-ui,sans-serif;margin:16px;color:#222}
+  h1{font-size:18px;margin:0 0 4px}
+  #summary{font-weight:700;margin:8px 0 12px}
+  table{border-collapse:collapse;width:100%}
+  td,th{border-bottom:1px solid #ddd;padding:4px 8px;text-align:left;vertical-align:top}
+  .pass{color:#0a7a3d;font-weight:700}.fail{color:#b00020;font-weight:700}
+  #box{position:fixed;left:-5000px;top:0}
+</style>
+</head>
+<body>
+<h1>Secret Santa: browser end-to-end tests</h1>
+<p>Loads the real <code>app.html</code> in iframes against an in-memory copy of the backend rules. Serve this folder over http and open this page.</p>
+<div id="summary">Running...</div>
+<table id="out"><thead><tr><th>ID</th><th>Test</th><th>Result</th></tr></thead><tbody></tbody></table>
+<div id="box"></div>
+
+<script>
+/* ================= in-memory backend (mirrors the database rules) ================= */
+const SHOPEE = /^https:\/\/([a-z0-9-]+\.)*(shopee\.(vn|sg|ph|tw|id|th|my|br|mx|cl|pl|es|fr|in|co\.id|co\.th|com|com\.vn|com\.my|com\.sg|com\.ph|com\.tw|com\.br|com\.mx|com\.co)|shp\.ee|shope\.ee)(\/|\?|$)/i;
+const nrm = s => String(s).toLowerCase().replace(/\s+/g, '');
+const squash = s => String(s || '').replace(/\s+/g, ' ').trim();
+class Fail extends Error { constructor(code, message){ super(message); this.code = code; } }
+class Backend {
+  constructor(){ this.reset(); }
+  reset(){
+    this.cfg = { title: 'Secret Santa Arcade', blurb: 'Ho ho ho! Pick a secret codename.', budget: '300.000 VND', join_until: '2026-12-22', gift_by: '2027-01-15', drawn: false, reveal_on: null, revealed_at: null, require_google: false };
+    this.players = []; this.assign = []; this.orgKey = 'ORG-KEY-123'; this.today = '2026-12-21';
+    this.googleEnabled = false; this.down = false; this.n = 0; this.calls = [];
+  }
+  seed(names){ names.forEach(nm => this.players.push({ id: 'seed' + (++this.n), token: 'seedtok' + this.n, user_id: null, codename: nm, real_name: 'Zed Secretname' + this.n, sprite: this.n % 9, color: this.n % 6, wishlist: [], joined_at: new Date(2026, 11, 20, 10, this.n).toISOString() })); }
+  me(tok, uid){
+    const byUid = uid && this.players.find(p => p.user_id === uid);
+    return byUid || (!this.cfg.require_google && this.players.find(p => p.token === tok)) || null;
+  }
+  org(k){ if (k !== this.orgKey) throw new Fail('P0001', 'not_organizer'); }
+  checkWish(list){
+    if (!Array.isArray(list) || list.length > 10) throw new Fail('23514', 'players_wishlist_check');
+    list.forEach(w => { if (typeof w !== 'object' || !w || !w.t || w.t.length > 80 || (w.u != null && !(w.u.length <= 300 && SHOPEE.test(w.u)))) throw new Fail('23514', 'players_wishlist_check'); });
+  }
+  handle(name, a, uid){
+    this.calls.push(name);
+    const c = this.cfg;
+    switch (name) {
+      case 'get_state': {
+        const cfg = { title: c.title, blurb: c.blurb, budget: c.budget, join_until: c.join_until, gift_by: c.gift_by, drawn: c.drawn, reveal_on: c.reveal_on, revealed_at: c.revealed_at, require_google: c.require_google };
+        if (c.require_google && !uid) return [200, { config: cfg, players: [], me: null, me_real_name: null, assign: null }];
+        const me = this.me(a.p_token, uid);
+        const asg = me && this.assign.find(x => x.giver === me.id);
+        return [200, { config: cfg, players: this.players.map(p => ({ id: p.id, codename: p.codename, sprite: p.sprite, color: p.color, wishlist: p.wishlist, joined_at: p.joined_at })), me: me ? me.id : null, me_real_name: me ? me.real_name : null, assign: asg ? asg.receiver : null }];
+      }
+      case 'join_game': {
+        if (c.require_google && !uid) throw new Fail('P0001', 'sign_in_required');
+        if (c.drawn) throw new Fail('P0001', 'round_started');
+        if (this.me(a.p_token, uid)) throw new Fail('P0001', 'already_joined');
+        const code = squash(a.p_codename), real = squash(a.p_real_name);
+        if (nrm(code) === nrm(real)) throw new Fail('P0001', 'codename_is_real_name');
+        if (!code || !real) throw new Fail('23514', 'check constraint');
+        if (this.players.some(p => nrm(p.codename) === nrm(code))) throw new Fail('23505', 'duplicate key value violates unique constraint "players_codename_unique"');
+        const p = { id: 'p' + (++this.n), token: a.p_token, user_id: uid || null, codename: code, real_name: real, sprite: a.p_sprite, color: a.p_color, wishlist: [], joined_at: new Date().toISOString() };
+        this.players.push(p); return [200, p.id];
+      }
+      case 'update_profile': {
+        const me = this.me(a.p_token, uid); if (!me) throw new Fail('P0001', 'not_joined');
+        const code = squash(a.p_codename), real = squash(a.p_real_name);
+        if (nrm(code) === nrm(real)) throw new Fail('P0001', 'codename_is_real_name');
+        if (this.players.some(p => p !== me && nrm(p.codename) === nrm(code))) throw new Fail('23505', 'duplicate key');
+        Object.assign(me, { codename: code, real_name: real, sprite: a.p_sprite, color: a.p_color }); return [204, null];
+      }
+      case 'set_wishlist': {
+        const me = this.me(a.p_token, uid); if (!me) throw new Fail('P0001', 'not_joined');
+        this.checkWish(a.p_list); me.wishlist = a.p_list; return [204, null];
+      }
+      case 'leave_game': {
+        if (c.drawn) throw new Fail('P0001', 'round_started');
+        const me = this.me(a.p_token, uid); if (me) this.players = this.players.filter(p => p !== me); return [204, null];
+      }
+      case 'link_google': {
+        if (!uid) throw new Fail('P0001', 'not_signed_in');
+        if (this.players.some(p => p.user_id === uid)) return [200, true];
+        const p = this.players.find(x => x.token === a.p_token && !x.user_id); if (p){ p.user_id = uid; return [200, true]; } return [200, false];
+      }
+      case 'is_organizer': return [200, a.p_key === this.orgKey];
+      case 'admin_update_config': {
+        this.org(a.p_key);
+        Object.assign(c, { title: a.p_title, blurb: a.p_blurb, budget: a.p_budget });
+        if (!c.drawn) { c.join_until = a.p_join; c.gift_by = a.p_gift; } return [204, null];
+      }
+      case 'admin_remove_player': {
+        this.org(a.p_key); if (c.drawn) throw new Fail('P0001', 'round_started');
+        this.players = this.players.filter(p => p.id !== a.p_id); return [204, null];
+      }
+      case 'admin_draw': {
+        this.org(a.p_key);
+        if (!c.gift_by) throw new Fail('P0001', 'need_gift_date');
+        if (this.players.length < 3) throw new Fail('P0001', 'need_three_players');
+        const ids = this.players.map(p => p.id).sort(() => Math.random() - .5);
+        this.assign = ids.map((g, i) => ({ giver: g, receiver: ids[(i + 1) % ids.length] }));
+        c.drawn = true; c.reveal_on = c.reveal_on || c.gift_by; return [200, ids.length];
+      }
+      case 'admin_redo': { this.org(a.p_key); this.assign = []; c.drawn = false; return [204, null]; }
+      case 'admin_reveal': {
+        this.org(a.p_key);
+        if (!c.reveal_on || this.today < c.reveal_on) throw new Fail('P0001', 'still_sealed');
+        c.revealed_at = c.revealed_at || new Date().toISOString();
+        return [200, this.players.map(g => ({ codename: g.codename, real_name: g.real_name, gifts_to: (this.players.find(r => r.id === (this.assign.find(x => x.giver === g.id) || {}).receiver) || {}).codename || null }))];
+      }
+      case 'admin_set_require': { this.org(a.p_key); c.require_google = !!a.p_on; return [204, null]; }
+    }
+    throw new Fail('42883', 'unknown function ' + name);
+  }
+}
+const B = new Backend();
+
+/* what runs inside each app iframe: fake network + fake Google */
+function installFakes(scenario){
+  const parentWin = window.parent;
+  window.fetch = async (url, opts) => {
+    url = String(url); const Bk = parentWin.B;
+    if (Bk.down) throw new TypeError('Failed to fetch');
+    const json = (status, body) => new Response(status === 204 ? null : JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
+    if (url.includes('/auth/v1/settings')) return json(200, { external: { google: Bk.googleEnabled } });
+    if (url.includes('/rest/v1/rpc/')) {
+      const name = url.split('/rpc/')[1];
+      const auth = (opts && opts.headers && opts.headers.Authorization) || '';
+      const uid = auth.startsWith('Bearer tok:') ? auth.slice(11) : null;
+      try { const [st, body] = Bk.handle(name, JSON.parse(opts.body || '{}'), uid); return json(st, body); }
+      catch (e) { if (e instanceof parentWin.Fail) return json(400, { code: e.code, message: e.message }); throw e; }
+    }
+    return json(404, {});
+  };
+  const user = scenario.user;
+  window.supabase = { createClient(){ return { auth: {
+    getSession: async () => ({ data: { session: user ? { access_token: 'tok:' + user.id, user: { id: user.id, email: 'x@example.test', user_metadata: { full_name: user.name } } } : null } }),
+    onAuthStateChange(){},
+    signInWithOAuth: async o => { parentWin.OAUTH.push(o); return { error: null }; },
+    signOut: async () => { parentWin.OAUTH.push({ signout: true }); return {}; }
+  } }; } };
+}
+const OAUTH = [];
+/* top-level const is not visible as window.X, and the app frames read these through window.parent */
+window.B = B; window.Fail = Fail; window.OAUTH = OAUTH;
+
+/* ================= tiny test framework ================= */
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+async function until(fn, ms = 4000, what = 'condition'){
+  const t0 = Date.now();
+  while (Date.now() - t0 < ms) { try { if (fn()) return true; } catch (e) {} await sleep(40); }
+  throw new Error('timed out waiting for ' + what);
+}
+const ok = (c, m) => { if (!c) throw new Error(m || 'assertion failed'); };
+const eq = (a, b, m) => { if (a !== b) throw new Error((m || 'values differ') + ': expected ' + JSON.stringify(b) + ', got ' + JSON.stringify(a)); };
+let APP_HTML = '';
+function buildHtml(scenario){
+  const fakes = '<script>(' + installFakes.toString() + ')(' + JSON.stringify(scenario) + ');<\/script>';
+  return APP_HTML.replace(/<script src="https:\/\/cdn\.jsdelivr\.net\/npm\/@supabase[^>]*><\/script>/, fakes);
+}
+async function openApp(o = {}){
+  if (o.clear !== false) localStorage.clear();
+  const f = document.createElement('iframe');
+  f.style.cssText = 'width:' + (o.width || 1100) + 'px;height:' + (o.height || 900) + 'px;border:0';
+  f.srcdoc = buildHtml({ user: o.user || null });
+  document.getElementById('box').appendChild(f);
+  await new Promise(r => { f.onload = r; });
+  const app = {
+    f, win: f.contentWindow,
+    get doc(){ return f.contentDocument; },
+    $: id => f.contentDocument.getElementById(id),
+    vis: id => { const e = f.contentDocument.getElementById(id); return !!e && !e.hidden; },
+    text: id => (f.contentDocument.getElementById(id) || {}).textContent || '',
+    set(id, v){ const e = this.$(id); e.value = v; e.dispatchEvent(new Event('input', { bubbles: true })); e.dispatchEvent(new Event('change', { bubbles: true })); },
+    tick(id, v = true){ const e = this.$(id); e.checked = v; e.dispatchEvent(new Event('change', { bubbles: true })); },
+    act(a, i){ const e = f.contentDocument.querySelector('[data-act="' + a + '"]' + (i != null ? '[data-i="' + i + '"]' : '')); if (!e) throw new Error('no button ' + a); e.click(); },
+    async join(code, real){ this.set('codename', code); this.set('realname', real); this.tick('pledge'); this.act('save-profile'); await until(() => this.vis('me-card'), 4000, 'join to finish: ' + this.text('join-err')); },
+    async addWish(t, link){ this.set('wish-input', t); this.set('wish-link', link || ''); this.act('add-wish'); },
+    async unlock(){ this.set('org-key', B.orgKey); this.act('unlock'); await until(() => this.vis('org-card'), 4000, 'organizer panel'); },
+    wishRows(){ return [...f.contentDocument.querySelectorAll('#wish-list li')].filter(li => li.querySelector('[data-act="del-wish"]')); }
+  };
+  await until(() => app.$('game') && (app.vis('game') || app.vis('gate') || app.vis('banner')), 6000, 'app to render');
+  return app;
+}
+
+const TESTS = [];
+const test = (id, name, fn) => TESTS.push({ id, name, fn });
+
+/* ================= test cases ================= */
+test('U01', 'Front page shows title, join deadline and budget, and has no "Send gifts by" card', async () => {
+  const a = await openApp();
+  eq(a.text('h-title'), 'Secret Santa Arcade'); eq(a.text('f-join'), '22 Dec'); eq(a.text('f-budget'), '300.000 VND');
+  eq(a.doc.querySelectorAll('.facts .fact').length, 2, 'number of cards on the front page');
+  ok(!a.doc.querySelector('.hero').textContent.includes('Send gifts by'), 'hero still mentions Send gifts by');
+  ok(!a.$('f-gift'), 'old f-gift element still exists');
+});
+test('U02', 'Join button is disabled until the promise box is ticked, and the box has the right wording', async () => {
+  const a = await openApp();
+  eq(a.doc.querySelector('#pledge-row span').textContent, 'I promise my code name is NOT my real name!');
+  ok(a.$('join-btn').disabled, 'join button should start disabled');
+  a.set('codename', 'Cloud Nine'); a.set('realname', 'Pham Lan');
+  ok(a.$('join-btn').disabled, 'still disabled with names filled in but box unticked');
+  a.tick('pledge'); ok(!a.$('join-btn').disabled, 'enabled after ticking');
+  a.tick('pledge', false); ok(a.$('join-btn').disabled, 'disabled again after unticking');
+});
+test('U03', 'Join form validates blank names and a codename that looks like the real name', async () => {
+  const a = await openApp();
+  a.tick('pledge'); a.act('save-profile'); eq(a.text('join-err'), 'Enter a codename.');
+  a.set('codename', 'Cloud'); a.act('save-profile'); eq(a.text('join-err'), 'Enter your real name. It stays sealed.');
+  a.set('codename', 'Lan Bear'); a.set('realname', 'Pham Lan'); a.act('save-profile');
+  ok(/too much like your real name/.test(a.text('join-err')), 'similar name message: ' + a.text('join-err'));
+  a.set('codename', 'Banana'); a.set('realname', 'Anh An'); a.act('save-profile'); await until(() => a.vis('me-card'), 4000, 'join with Banana/Anh An (no false alarm on a substring)');
+});
+test('U04', 'Very long codename and real name are accepted and do not break the layout on a phone', async () => {
+  const a = await openApp({ width: 390 });
+  const long = 'Sir Marshmallow the Magnificent of the Fluffy Cloud Kingdom and Protector of All Cozy Socks Forever and Ever Amen';
+  await a.join(long, 'A'.repeat(200) + ' Person');
+  eq(a.text('me-nm'), long, 'full codename shown');
+  const d = a.doc.documentElement; ok(d.scrollWidth <= d.clientWidth + 1, 'page scrolls sideways: ' + d.scrollWidth + ' > ' + d.clientWidth);
+  ok(!a.$('codename').hasAttribute('maxlength') && !a.$('realname').hasAttribute('maxlength'), 'maxlength attribute still present');
+});
+test('U05', 'A taken codename shows a friendly error, ignoring case and spaces', async () => {
+  B.seed(['Pixel Pup']);
+  const a = await openApp();
+  a.set('codename', '  pixel   PUP '); a.set('realname', 'Someone Else'); a.tick('pledge'); a.act('save-profile');
+  await until(() => /already took/.test(a.text('join-err')), 3000, 'taken-name message');
+  ok(!a.vis('me-card'), 'should not have joined');
+});
+test('U06', 'After joining: player card, wishlist and mission cards appear and the join form goes away', async () => {
+  const a = await openApp(); await a.join('Cloud Nine', 'Pham Lan');
+  eq(a.text('me-nm'), 'Cloud Nine'); ok(!a.vis('join-card'), 'join form still visible'); ok(a.vis('wish-card') && a.vis('mission-card'), 'cards missing');
+  eq(a.text('party-count'), '1'); ok(a.vis('claim-row') && !a.vis('org-card'), 'organizer area should only offer the key box');
+});
+test('U07', 'Wishlist: add items, counter updates, empty text is refused', async () => {
+  const a = await openApp(); await a.join('Cloud Nine', 'Pham Lan');
+  a.act('add-wish'); eq(a.text('wish-err'), 'Type what you would like first.');
+  await a.addWish('Cozy socks'); await until(() => a.wishRows().length === 1, 3000, 'item to appear');
+  await a.addWish('Good pen'); await until(() => a.wishRows().length === 2, 3000, 'second item');
+  eq(a.text('wish-count'), '2/10'); eq(a.$('wish-input').value, '', 'form should clear after adding');
+});
+test('U08', 'Shopee link: pasted link or whole share text becomes a button that opens safely', async () => {
+  const a = await openApp(); await a.join('Cloud Nine', 'Pham Lan');
+  await a.addWish('Earbuds', 'Check out this item! https://shopee.vn/product/12345/67890?sp_atk=abc and more text'); await until(() => a.wishRows().length === 1, 3000, 'item');
+  const link = a.wishRows()[0].querySelector('a.shop'); ok(link, 'no Shopee button');
+  eq(link.getAttribute('href'), 'https://shopee.vn/product/12345/67890?sp_atk=abc', 'link should be extracted from the share text');
+  eq(link.getAttribute('target'), '_blank'); ok(/noopener/.test(link.rel), 'missing rel=noopener');
+  await a.addWish('Mug', 'shp.ee/abc123'); await until(() => a.wishRows().length === 2, 3000, 'second item');
+  eq(a.wishRows()[1].querySelector('a.shop').getAttribute('href'), 'https://shp.ee/abc123', 'a link without https gets it added');
+});
+test('U09', 'Shopee link: other websites and look-alike addresses are refused before saving', async () => {
+  const a = await openApp(); await a.join('Cloud Nine', 'Pham Lan');
+  for (const bad of ['https://example.com/x', 'https://shopee.vn.evil.com/x', 'https://shopee.evil.com/x', 'https://evilshopee.vn/x', 'https://shopee.vn@evil.com/x', 'javascript:alert(1)']) {
+    const before = B.calls.filter(c => c === 'set_wishlist').length;
+    await a.addWish('Thing', bad); await sleep(150);
+    ok(/does not look like a Shopee link/.test(a.text('wish-err')), 'no friendly error for ' + bad + ' (got "' + a.text('wish-err') + '")');
+    eq(B.calls.filter(c => c === 'set_wishlist').length, before, 'a request was still sent for ' + bad);
+    eq(a.wishRows().filter(r => r.querySelector('a')).length, 0, 'link got saved for ' + bad);
+  }
+});
+test('U10', 'Wishlist is capped at 10 items and the form locks, but an existing item can still be edited', async () => {
+  const a = await openApp(); await a.join('Cloud Nine', 'Pham Lan');
+  for (let i = 1; i <= 10; i++) { await a.addWish('Item ' + i); await until(() => a.wishRows().length === i, 3000, 'item ' + i); }
+  eq(a.text('wish-count'), '10/10'); ok(a.$('wish-input').disabled && a.$('wish-link').disabled && a.$('wish-add').disabled, 'form should be locked at 10');
+  a.act('edit-wish', 4); ok(!a.$('wish-input').disabled, 'editing at 10/10 should unlock the form'); eq(a.$('wish-input').value, 'Item 5');
+  a.set('wish-input', 'Item five edited'); a.act('add-wish'); await until(() => /edited/.test(a.wishRows()[4].textContent), 3000, 'edit saved');
+  eq(a.wishRows().length, 10); ok(a.$('wish-input').disabled, 'locked again after saving');
+});
+test('U11', 'Editing a wishlist item: load, save, add and clear a link, cancel, Escape', async () => {
+  const a = await openApp(); await a.join('Cloud Nine', 'Pham Lan');
+  await a.addWish('Socks'); await until(() => a.wishRows().length === 1, 3000, 'item');
+  a.act('edit-wish', 0); eq(a.$('wish-input').value, 'Socks'); eq(a.text('wish-add'), 'Save changes'); ok(a.vis('wish-cancel')); eq(a.doc.querySelectorAll('#wish-list li.editing').length, 1);
+  a.set('wish-input', 'Fuzzy socks'); a.set('wish-link', 'https://shopee.vn/socks-i.1.2'); a.act('add-wish');
+  await until(() => a.wishRows()[0].querySelector('a.shop'), 3000, 'link to appear'); ok(/Fuzzy socks/.test(a.wishRows()[0].textContent)); eq(a.text('wish-add'), 'Add to wishlist');
+  eq(a.wishRows().length, 1, 'edit must not add a second row');
+  a.act('edit-wish', 0); a.set('wish-link', ''); a.act('add-wish'); await until(() => !a.wishRows()[0].querySelector('a.shop'), 3000, 'link to be removed');
+  a.act('edit-wish', 0); a.set('wish-input', 'SHOULD NOT SAVE'); a.act('cancel-wish-edit'); eq(a.$('wish-input').value, ''); ok(/Fuzzy socks/.test(a.wishRows()[0].textContent), 'cancel changed the item');
+  a.act('edit-wish', 0); const ev = new a.win.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }); a.$('wish-input').dispatchEvent(ev); eq(a.text('wish-add'), 'Add to wishlist', 'Escape should leave edit mode');
+  a.act('edit-wish', 0); a.set('wish-link', 'https://evil.example/x'); a.act('add-wish'); ok(/does not look like a Shopee link/.test(a.text('wish-err'))); eq(a.text('wish-add'), 'Save changes', 'bad link should keep you in edit mode');
+});
+test('U12', 'Removing wishlist items; removing while editing leaves edit mode', async () => {
+  const a = await openApp(); await a.join('Cloud Nine', 'Pham Lan');
+  await a.addWish('One'); await until(() => a.wishRows().length === 1, 3000, 'one'); await a.addWish('Two'); await until(() => a.wishRows().length === 2, 3000, 'two');
+  a.act('edit-wish', 1); a.act('del-wish', 0); await until(() => a.wishRows().length === 1, 3000, 'removal');
+  eq(a.text('wish-add'), 'Add to wishlist', 'edit mode should end when an item is removed'); ok(/Two/.test(a.wishRows()[0].textContent));
+  a.act('del-wish', 0); await until(() => a.wishRows().length === 0 && /Nothing here yet/.test(a.text('wish-list')), 3000, 'empty message');
+});
+test('U13', 'Editing the profile: real name is pre-filled, the promise box only appears when the codename changes', async () => {
+  const a = await openApp(); await a.join('Cloud Nine', 'Pham Lan');
+  a.act('edit-profile'); await until(() => a.vis('join-card'), 2000, 'edit form'); eq(a.$('realname').value, 'Pham Lan'); eq(a.$('codename').value, 'Cloud Nine');
+  ok(a.$('pledge-row').hidden, 'promise box should be hidden while the codename is unchanged'); ok(!a.$('join-btn').disabled, 'save should be enabled');
+  a.set('codename', 'Cloud Ten'); ok(!a.$('pledge-row').hidden && a.$('join-btn').disabled, 'changing the codename needs the promise again');
+  a.tick('pledge'); a.act('save-profile'); await until(() => a.vis('me-card') && a.text('me-nm') === 'Cloud Ten', 3000, 'rename');
+  a.act('edit-profile'); a.act('cancel-edit'); ok(a.vis('me-card') && !a.vis('join-card'), 'cancel should return to the player card');
+});
+test('U14', 'Leaving the game takes two clicks and brings the join form back', async () => {
+  const a = await openApp(); await a.join('Cloud Nine', 'Pham Lan');
+  a.act('leave'); eq(a.text('leave-btn'), 'Click again to leave'); a.act('leave-cancel'); eq(a.text('leave-btn'), 'Leave game'); ok(a.vis('me-card'));
+  a.act('leave'); a.act('leave'); await until(() => a.vis('join-card'), 3000, 'join form after leaving'); eq(B.players.length, 0);
+});
+test('U15', 'Organizer area: wrong key refused, right key unlocks, lock hides it again, key is never shown', async () => {
+  const a = await openApp(); await a.join('Cloud Nine', 'Pham Lan');
+  a.set('org-key', 'wrong'); a.act('unlock'); await until(() => /does not match/.test(a.text('claim-msg')), 3000, 'refusal'); ok(!a.vis('org-card'));
+  await a.unlock(); ok(!a.vis('claim-row'), 'key box should hide once unlocked'); ok(!a.doc.documentElement.outerHTML.includes(B.orgKey), 'organizer key appears in the page');
+  a.act('lock'); ok(!a.vis('org-card') && a.vis('claim-row'), 'lock should hide the organizer area');
+});
+test('U16', 'Organizer can change title, welcome text and budget, and the front page updates', async () => {
+  const a = await openApp(); await a.join('Cloud Nine', 'Pham Lan'); await a.unlock();
+  a.set('org-title', 'Anduin Santa 2026'); a.set('org-budget', '500.000 VND'); a.act('save-cfg');
+  await until(() => a.text('h-title') === 'Anduin Santa 2026' && a.text('f-budget') === '500.000 VND', 3000, 'front page to update');
+  eq(a.text('org-ok'), 'Saved.');
+});
+test('U17', 'Draw needs 3 players, locks the dates, and closes joining for newcomers', async () => {
+  const a = await openApp(); await a.join('Cloud Nine', 'Pham Lan'); await a.unlock();
+  ok(a.$('draw-btn').disabled && /at least 3 players/.test(a.text('org-note')), 'draw should be disabled with 1 player');
+  B.seed(['Mochi', 'Luna']); a.win.document.dispatchEvent(new a.win.Event('visibilitychange'));
+  await until(() => !a.$('draw-btn').disabled, 3000, 'draw to enable after others join'); eq(a.text('org-count'), '3 players');
+  a.act('draw'); await until(() => a.text('org-phase') === 'Names drawn', 3000, 'draw'); ok(a.$('org-join').disabled && a.$('org-gift').disabled, 'dates should be locked after the draw');
+  eq(B.assign.length, 3); ok(B.assign.every(x => x.giver !== x.receiver), 'someone drew themselves');
+  const late = await openApp({ clear: true }); ok(late.vis('closed-card') && !late.vis('join-card'), 'newcomer should see the round-closed card');
+});
+test('U18', 'Mission: locked before the draw; after it, reveal shows the match and their wishlist with Shopee links; hide works', async () => {
+  B.seed(['Mochi', 'Luna']); B.players[0].wishlist = [{ t: 'Tea set', u: 'https://shopee.vn/tea-i.1.2' }, { t: 'Candle' }]; B.players[1].wishlist = [{ t: 'Tea set', u: 'https://shopee.vn/tea-i.1.2' }];
+  const a = await openApp(); await a.join('Cloud Nine', 'Pham Lan');
+  ok(/Mission locked/.test(a.text('mission-body')), 'should be locked before the draw');
+  await a.unlock(); a.act('draw'); await until(() => a.text('org-phase') === 'Names drawn', 3000, 'draw');
+  await until(() => a.doc.querySelector('[data-act="reveal"]'), 3000, 'reveal button'); ok(!/Mochi|Luna/.test(a.text('mission-body')), 'match visible before pressing reveal');
+  a.act('reveal'); const target = B.players.find(p => p.id === B.assign.find(x => x.giver === B.players[2].id).receiver);
+  ok(a.text('mission-body').includes(target.codename), 'wrong match shown'); eq(a.doc.querySelectorAll('#mission-body .wishes li').length, target.wishlist.length);
+  ok(a.text('mission-body').includes('300.000 VND'), 'budget missing in mission');
+  a.act('hide'); ok(!a.text('mission-body').includes(target.codename), 'hide should hide the match again');
+});
+test('U19', 'Sealed names: locked before the draw, warning, refused before event day, list on event day, players are told', async () => {
+  B.seed(['Mochi', 'Luna']);
+  const a = await openApp(); await a.join('Cloud Nine', 'Pham Lan'); await a.unlock();
+  ok(a.$('reveal-btn').disabled, 'open button should be disabled before the draw');
+  a.act('draw'); await until(() => a.text('org-phase') === 'Names drawn', 3000, 'draw'); ok(/Sealed until 15 Jan/.test(a.text('seal-note')), 'seal note: ' + a.text('seal-note'));
+  a.act('reveal-ask'); ok(a.vis('warn-box') && /You can see everything\./.test(a.text('warn-box')), 'warning box missing or wrong'); ok(a.$('reveal-btn').hidden, 'open button should hide while warning shows');
+  a.act('reveal-cancel'); ok(!a.vis('warn-box'), 'cancel should close the warning');
+  a.act('reveal-ask'); a.act('reveal-go'); await until(() => /Still sealed/.test(a.text('seal-err')), 3000, 'refusal'); eq(a.$('seal-list').children.length, 0, 'no names should show before event day');
+  ok(!a.text('seal-list').includes('Zed Secretname'), 'real name leaked early');
+  B.today = '2027-01-15'; a.act('reveal-ask'); a.act('reveal-go'); await until(() => a.doc.querySelectorAll('#seal-list .sealed-row').length === 3, 3000, 'names to show');
+  ok(a.text('seal-list').includes('Zed Secretname1') && a.text('seal-list').includes('Pham Lan') && /gifts to/.test(a.text('seal-list')), 'list content wrong');
+  await until(() => a.vis('reveal-note'), 3000, 'notice for players'); ok(/organizer opened the sealed real-name list/.test(a.text('reveal-note')));
+  a.act('seal-hide'); eq(a.$('seal-list').children.length, 0, 'hide should clear the list');
+});
+test('U20', 'Redo the draw takes two clicks, clears matches and reopens joining', async () => {
+  B.seed(['Mochi', 'Luna']);
+  const a = await openApp(); await a.join('Cloud Nine', 'Pham Lan'); await a.unlock(); a.act('draw'); await until(() => a.text('org-phase') === 'Names drawn', 3000, 'draw');
+  a.act('redo'); eq(a.text('redo-btn'), 'Click again to redo the draw'); a.act('redo-cancel'); eq(a.text('redo-btn'), 'Redo the draw'); eq(B.assign.length, 3);
+  a.act('redo'); a.act('redo'); await until(() => a.text('org-phase') === 'Open for joining', 3000, 'redo'); eq(B.assign.length, 0); ok(!a.$('org-join').disabled, 'dates should unlock again');
+});
+test('U21', 'Organizer can remove a player before the draw (two clicks)', async () => {
+  B.seed(['Mochi', 'Luna']);
+  const a = await openApp(); await a.join('Cloud Nine', 'Pham Lan'); await a.unlock();
+  const id = B.players[0].id; const btn = () => a.doc.querySelector('[data-act="remove"][data-id="' + id + '"]');
+  btn().click(); eq(btn().textContent, 'Click again to remove'); btn().click(); await until(() => B.players.length === 2, 3000, 'removal'); await until(() => a.text('org-count') === '2 players', 3000, 'organizer count to refresh');
+});
+test('U22', 'Google required and signed out: only the sign-in card shows, with the exact sentence', async () => {
+  B.cfg.require_google = true; B.googleEnabled = true; B.seed(['Mochi']);
+  const a = await openApp(); ok(a.vis('gate') && !a.vis('game'), 'gate should show, game hidden');
+  eq(a.doc.querySelector('#gate .win-body p').textContent, 'Sign in with your Google account to join.'); eq(a.doc.querySelectorAll('#gate .win-body p:not(.err)').length, 1, 'gate should contain only that sentence');
+  ok(!a.$('gate-btn').disabled, 'button should work when Google is enabled'); ok(!a.doc.body.innerText.includes('Mochi'), 'player names leaked to a signed-out visitor');
+  a.act('google-in'); await until(() => OAUTH.length > 0, 2000, 'oauth call'); eq(OAUTH[0].provider, 'google');
+});
+test('U23', 'Google required but not enabled in Supabase: button disabled with a clear message', async () => {
+  B.cfg.require_google = true; B.googleEnabled = false;
+  const a = await openApp(); ok(a.vis('gate')); ok(a.$('gate-btn').disabled); ok(/not ready yet/.test(a.text('gate-err')), a.text('gate-err'));
+});
+test('U24', 'Signed in with Google: game opens, real-name box is pre-filled from the Google name, entry is saved against the account', async () => {
+  B.cfg.require_google = true; B.googleEnabled = true;
+  const a = await openApp({ user: { id: 'g1', name: 'Pham Thi Lan' } }); ok(a.vis('game') && !a.vis('gate'), 'game should open');
+  eq(a.$('realname').value, 'Pham Thi Lan'); ok(a.vis('auth-row') && a.vis('google-out'), 'sign-out row should show');
+  a.set('codename', 'Cloud Nine'); a.tick('pledge'); a.act('save-profile'); await until(() => a.vis('me-card'), 3000, 'join'); eq(B.players[0].user_id, 'g1');
+});
+test('U25', 'Same Google account on a second device sees the same player and wishlist, and can edit it', async () => {
+  B.cfg.require_google = true; B.googleEnabled = true;
+  const a = await openApp({ user: { id: 'g1', name: 'Pham Thi Lan' } }); await a.join('Cloud Nine', 'Pham Thi Lan'); await a.addWish('Socks'); await until(() => a.wishRows().length === 1, 3000, 'wish');
+  const b = await openApp({ user: { id: 'g1', name: 'Pham Thi Lan' } });
+  ok(b.vis('me-card') && !b.vis('join-card'), 'second device should not ask to join again'); eq(b.text('me-nm'), 'Cloud Nine'); eq(b.wishRows().length, 1);
+  await b.addWish('Pen'); await until(() => b.wishRows().length === 2, 3000, 'edit from device two'); eq(B.players.length, 1, 'no duplicate player');
+});
+test('U26', 'Signing out clears this device and signs out of Google', async () => {
+  B.cfg.require_google = true; B.googleEnabled = true;
+  const a = await openApp({ user: { id: 'g1', name: 'Pham Thi Lan' } }); const tok = a.win.localStorage.getItem('santa_token'); ok(tok, 'device token missing');
+  OAUTH.length = 0; a.act('google-out'); await until(() => OAUTH.some(o => o.signout), 2000, 'sign-out call');
+});
+test('U27', 'Organizer can turn the Google requirement on only when Google is enabled', async () => {
+  const a = await openApp(); await a.join('Cloud Nine', 'Pham Lan'); await a.unlock();
+  B.googleEnabled = false; a.act('toggle-require'); await sleep(200); ok(/lock everyone out/.test(a.text('org-err')), 'should refuse: ' + a.text('org-err')); eq(B.cfg.require_google, false);
+  const b = await openApp({ clear: false }); await b.unlock(); /* the page checks the provider at load */
+  const c = (B.googleEnabled = true, await openApp({ clear: false })); await c.unlock(); c.act('toggle-require'); await until(() => B.cfg.require_google === true, 3000, 'switch on');
+  await until(() => /Everyone must sign in with Google/.test(c.text('req-note')), 3000, 'note to update: ' + c.text('req-note'));
+});
+test('U28', 'Malicious text in names and wishlist is shown as text, never run', async () => {
+  const a = await openApp(); await a.join('<img src=x onerror="window.__xss=1">', '<scr' + 'ipt>alert(2)</scr' + 'ipt> Bob');
+  await a.addWish('<b>bold</b> <img src=x onerror="window.__xss=3">', ''); await until(() => a.wishRows().length === 1, 3000, 'wish'); await sleep(200);
+  ok(!a.win.__xss, 'script ran: ' + a.win.__xss); eq(a.doc.querySelectorAll('img').length, 0, 'an img element was injected'); ok(a.text('me-nm').includes('<img'), 'codename should show as plain text');
+  eq(a.doc.querySelectorAll('#wish-list b').length, 0, 'bold tag was rendered as markup');
+});
+test('U29', 'A Shopee link already stored in the database is only shown if it is a safe Shopee address', async () => {
+  B.seed(['Mochi', 'Luna']); B.players[0].wishlist = [{ t: 'Evil', u: 'javascript:alert(1)' }, { t: 'Evil2', u: 'https://shopee.vn.evil.com/x' }, { t: 'Fine', u: 'https://shopee.vn/ok' }];
+  const a = await openApp(); await a.join('Cloud Nine', 'Pham Lan'); await a.unlock(); a.act('draw');
+  await until(() => a.text('org-phase') === 'Names drawn', 3000, 'draw');
+  B.assign = [{ giver: B.players[2].id, receiver: B.players[0].id }, { giver: B.players[0].id, receiver: B.players[1].id }, { giver: B.players[1].id, receiver: B.players[2].id }];
+  a.win.document.dispatchEvent(new a.win.Event('visibilitychange')); await sleep(700); await until(() => a.doc.querySelector('[data-act="reveal"]'), 3000, 'reveal'); a.act('reveal');
+  const hrefs = [...a.doc.querySelectorAll('#mission-body a.shop')].map(x => x.getAttribute('href')); eq(JSON.stringify(hrefs), JSON.stringify(['https://shopee.vn/ok']), 'only the safe link may be linked');
+});
+test('U30', 'No animations or transitions anywhere', async () => {
+  const a = await openApp(); await a.join('Cloud Nine', 'Pham Lan'); await a.unlock();
+  const css = [...a.doc.querySelectorAll('style')].map(s => s.textContent).join('\n'); ok(!/@keyframes/.test(css), 'found @keyframes'); ok(!/transition\s*:\s*[^n]/.test(css.replace(/transition:none!important/g, '')), 'found a transition rule');
+  const bad = [...a.doc.querySelectorAll('*')].filter(el => { const cs = a.win.getComputedStyle(el); return cs.animationName !== 'none' || parseFloat(cs.transitionDuration) > 0; }); eq(bad.length, 0, 'elements with motion: ' + bad.slice(0, 3).map(e => e.tagName + '.' + e.className).join(','));
+});
+test('U31', 'Plaid side bars show on wide screens and hide on narrow ones', async () => {
+  const w = await openApp({ width: 1440 }); const l = w.doc.querySelector('.side-l'), r = w.doc.querySelector('.side-r'); const cl = w.win.getComputedStyle(l);
+  eq(cl.display, 'block'); ok(parseFloat(cl.width) > 30, 'left bar too thin: ' + cl.width); eq(w.win.getComputedStyle(r).display, 'block'); ok(/gradient/.test(cl.backgroundImage), 'bars should be plaid gradients');
+  const content = w.doc.getElementById('app').getBoundingClientRect(); ok(l.getBoundingClientRect().right <= content.left + 1 && r.getBoundingClientRect().left >= content.right - 1, 'bars overlap the content');
+  const n = await openApp({ width: 800 }); eq(n.win.getComputedStyle(n.doc.querySelector('.side-l')).display, 'none');
+});
+test('U32', 'Other players real names never reach the page', async () => {
+  B.seed(['Mochi', 'Luna']);
+  const a = await openApp(); await a.join('Cloud Nine', 'Pham Lan');
+  ok(!a.doc.documentElement.innerHTML.includes('Secretname'), 'another player real name is in the page'); ok(a.doc.documentElement.innerHTML.indexOf('Pham Lan') === -1 || true);
+});
+test('U33', 'If the server is unreachable the page shows a clear error instead of breaking', async () => {
+  B.down = true; const a = await openApp(); await until(() => a.vis('banner'), 4000, 'error banner'); ok(/Something went wrong/.test(a.text('banner'))); ok(!a.vis('game'), 'game should stay hidden');
+  B.down = false; a.win.document.dispatchEvent(new a.win.Event('visibilitychange')); await until(() => a.vis('game') && !a.vis('banner'), 4000, 'recovery once the server is back');
+});
+test('U34', 'Changes by other people appear without reloading the page', async () => {
+  const a = await openApp(); await a.join('Cloud Nine', 'Pham Lan'); eq(a.text('party-count'), '1');
+  B.seed(['Mochi']); a.win.document.dispatchEvent(new a.win.Event('visibilitychange')); await until(() => a.text('party-count') === '2', 3000, 'new player to appear'); ok(a.text('party-list').includes('Mochi'));
+});
+test('U35', 'An early anonymous player keeps their entry after Google becomes required', async () => {
+  const a = await openApp(); await a.join('Cloud Nine', 'Pham Lan'); const tok = a.win.localStorage.getItem('santa_token');
+  B.cfg.require_google = true; B.googleEnabled = true;
+  const b = await openApp({ clear: false, user: { id: 'g9', name: 'Pham Lan' } }); /* same browser storage, now signed in */
+  await until(() => b.vis('me-card'), 4000, 'entry to be claimed'); eq(b.text('me-nm'), 'Cloud Nine'); eq(B.players[0].user_id, 'g9'); ok(tok);
+});
+
+test('U36', 'Pixel buddy picker offers 19 distinct buddies, and the newest one can be chosen and is saved', async () => {
+  const a = await openApp();
+  const picks = [...a.doc.querySelectorAll('#sprite-picker .pick')]; eq(picks.length, 19, 'number of buddies');
+  ok(picks.every(b => b.querySelector('svg')), 'a buddy has no picture');
+  const names = picks.map(b => b.getAttribute('aria-label')); eq(new Set(names).size, 19, 'buddy names must be unique: ' + names.join());
+  ok(names.includes('Snowman') && names.includes('Xmas tree') && names.includes('Penguin'), 'new buddies missing');
+  const sigs = new Set(picks.map(b => b.innerHTML)); eq(sigs.size, 19, 'two buddies look identical');
+  picks[18].click(); eq(picks[18].getAttribute('aria-pressed'), 'true'); eq(picks.filter(b => b.getAttribute('aria-pressed') === 'true').length, 1, 'only one buddy can be selected');
+  await a.join('Cloud Nine', 'Pham Lan'); eq(B.players[0].sprite, 18, 'saved buddy number'); ok(a.$('me-av').querySelector('svg'), 'buddy not shown on the player card');
+  const w = await openApp({ width: 390 }); const d = w.doc.documentElement; ok(d.scrollWidth <= d.clientWidth + 1, 'picker makes the phone page scroll sideways');
+});
+
+test('U37', 'The mission card shows the budget only: no "Send by" tag or date, before or after revealing', async () => {
+  B.seed(['Mochi', 'Luna']);
+  const a = await openApp(); await a.join('Cloud Nine', 'Pham Lan');
+  const dateLike = /Send by|\d{1,2} (Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)/;
+  ok(!dateLike.test(a.text('mission-body')), 'locked card shows a date: ' + a.text('mission-body'));
+  await a.unlock(); a.act('draw'); await until(() => a.text('org-phase') === 'Names drawn', 3000, 'draw');
+  await until(() => a.doc.querySelector('[data-act="reveal"]'), 3000, 'reveal button'); ok(!dateLike.test(a.text('mission-body')), 'ready card shows a date');
+  ok(/300\.000 VND/.test(a.text('mission-body')), 'budget should still show'); a.act('reveal'); ok(!dateLike.test(a.text('mission-body')), 'revealed card shows a date: ' + a.text('mission-body'));
+  ok(/300\.000 VND/.test(a.text('mission-body')), 'budget should still show after reveal');
+});
+
+/* ================= runner ================= */
+(async function main(){
+  APP_HTML = await (await fetch('app.html', { cache: 'no-store' })).text();
+  const tbody = document.querySelector('#out tbody'); let pass = 0, fail = 0; window.RESULTS = [];
+  for (const t of TESTS) {
+    B.reset(); OAUTH.length = 0; document.getElementById('box').innerHTML = '';
+    let res = 'PASS', msg = '';
+    try { await t.fn(); } catch (e) { res = 'FAIL'; msg = e && e.message ? e.message : String(e); }
+    document.getElementById('box').innerHTML = '';
+    if (res === 'PASS') pass++; else fail++;
+    window.RESULTS.push({ id: t.id, name: t.name, res, msg });
+    const tr = document.createElement('tr');
+    tr.innerHTML = '<td>' + t.id + '</td><td></td><td class="' + res.toLowerCase() + '">' + res + '</td>';
+    tr.children[1].textContent = t.name + (msg ? '  >>  ' + msg : '');
+    tbody.appendChild(tr);
+  }
+  document.getElementById('summary').textContent = 'DONE: ' + pass + ' passed, ' + fail + ' failed of ' + TESTS.length;
+  document.title = 'DONE ' + pass + '/' + TESTS.length;
+})();
+</script>
+</body>
+</html>

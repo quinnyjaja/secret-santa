@@ -1,0 +1,1094 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Team Secret Santa</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;600;700;800&family=Pixelify+Sans:wght@500;700&display=swap" rel="stylesheet">
+<style>
+/* Plan: pastel pixel-game world. Chunky outlines, hard lilac shadows, window-style cards. No animation anywhere.
+   Layout: hero banner with three fact cards, then two columns (you | mission and party), organizer panel last. */
+:root{
+  --ink:#3f3566;
+  --muted:#645a8c;
+  --paper:#ffffff;
+  --pink:#ff9ec4;
+  --pink-deep:#ff7fb0;
+  --pink-soft:#ffe1ee;
+  --lilac:#d8c8ff;
+  --lilac-deep:#b9a6f5;
+  --sky:#bfe6ff;
+  --mint:#c4f3d9;
+  --butter:#fff0a8;
+  --bad:#b3234f;
+  --font-pixel:'Pixelify Sans','Nunito',system-ui,sans-serif;
+  --font-body:'Nunito',system-ui,-apple-system,'Segoe UI',sans-serif;
+  color-scheme:light;
+}
+*{box-sizing:border-box;animation:none!important;transition:none!important;scroll-behavior:auto!important}
+html,body{margin:0}
+body{
+  background:var(--sky);
+  background-image:linear-gradient(180deg,#bfe6ff 0,#e6dcff 55%,#ffd9ec 100%);
+  background-attachment:scroll;
+  color:var(--ink);
+  font-family:var(--font-body);
+  font-size:16px;
+  line-height:1.5;
+  min-height:100%;
+}
+button,input,textarea{font:inherit;color:inherit}
+h1,h2,h3,p{margin:0}
+h1,h2,h3{text-wrap:balance}
+#app{max-width:1000px;margin:0 auto;padding:20px 16px 56px;display:flex;flex-direction:column;gap:20px;position:relative;z-index:1}
+:focus-visible{outline:3px solid var(--ink);outline-offset:2px}
+
+/* plaid side bars (wide screens only) */
+.side{display:none;position:fixed;top:0;bottom:0;z-index:0;width:min(170px,calc((100vw - 1000px)/2 - 10px));
+  background-color:#ffd9e8;
+  background-image:
+    repeating-linear-gradient(90deg,rgba(185,166,245,.6) 0 24px,transparent 24px 48px),
+    repeating-linear-gradient(0deg,rgba(185,166,245,.6) 0 24px,transparent 24px 48px),
+    repeating-linear-gradient(90deg,rgba(255,255,255,.75) 0 4px,transparent 4px 48px),
+    repeating-linear-gradient(0deg,rgba(255,255,255,.75) 0 4px,transparent 4px 48px),
+    repeating-linear-gradient(90deg,rgba(255,127,176,.35) 0 2px,transparent 2px 24px)}
+.side-l{left:0;border-right:3px solid var(--ink)}
+.side-r{right:0;border-left:3px solid var(--ink)}
+@media (min-width:1100px){.side{display:block}}
+
+/* hero */
+.hero{position:relative;overflow:hidden;border:3px solid var(--ink);border-radius:18px;background:linear-gradient(180deg,#a9dcff 0,#d7ccff 60%,#ffc9e3 100%);box-shadow:6px 6px 0 var(--lilac-deep)}
+.decor{position:absolute;inset:0;pointer-events:none}
+.decor .d{position:absolute;display:block}
+.hero-inner{position:relative;padding:28px 24px 24px;display:flex;flex-direction:column;gap:14px}
+.tag{font-family:var(--font-pixel);font-weight:700;font-size:14px;letter-spacing:.06em;text-transform:uppercase;background:var(--butter);border:2px solid var(--ink);border-radius:8px;padding:2px 10px;align-self:flex-start}
+.hero h1{font-family:var(--font-pixel);font-weight:700;font-size:clamp(28px,6vw,46px);line-height:1.1;max-width:20ch;overflow-wrap:anywhere}
+.blurb{max-width:56ch;font-weight:600;background:rgba(255,255,255,.78);border:2px solid var(--ink);border-radius:12px;padding:10px 14px}
+.facts{display:flex;flex-wrap:wrap;gap:12px}
+.fact{background:#fff;border:3px solid var(--ink);border-radius:12px;padding:8px 16px;min-width:140px;box-shadow:3px 3px 0 var(--lilac-deep);display:flex;flex-direction:column}
+.fact .k{font-size:13px;font-weight:700;color:var(--muted)}
+.fact strong{font-family:var(--font-body);font-weight:800;font-size:26px;line-height:1.2;letter-spacing:.01em}
+.pill{display:inline-block;font-family:var(--font-pixel);font-weight:700;font-size:14px;background:var(--mint);border:2px solid var(--ink);border-radius:999px;padding:1px 12px}
+.pill.warn{background:var(--butter)}
+
+/* windows */
+.win{background:var(--paper);border:3px solid var(--ink);border-radius:16px;box-shadow:6px 6px 0 var(--lilac-deep);overflow:hidden}
+.win-title{display:flex;align-items:center;gap:10px;font-family:var(--font-pixel);font-weight:700;font-size:18px;background:var(--pink-soft);border-bottom:3px solid var(--ink);padding:8px 14px}
+.win-title .dots{display:flex;gap:5px;margin-left:auto}
+.win-title .dots i{width:10px;height:10px;border:2px solid var(--ink);background:#fff;border-radius:2px;display:block}
+.win-title.lilac{background:var(--lilac)}
+.win-title.mint{background:var(--mint)}
+.win-title.butter{background:var(--butter)}
+.win-title.sky{background:var(--sky)}
+.win-body{padding:16px;display:flex;flex-direction:column;gap:12px}
+.grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:20px;align-items:start}
+.col{display:flex;flex-direction:column;gap:20px;min-width:0}
+@media (max-width:760px){.grid{grid-template-columns:minmax(0,1fr)}}
+[hidden]{display:none!important}
+
+/* form bits */
+label,.lab{font-weight:800;font-size:15px}
+.hint{font-size:14px;color:var(--muted);font-weight:600}
+input[type=text],input[type=password],input[type=date],textarea{width:100%;border:3px solid var(--ink);border-radius:10px;background:#fff;padding:9px 12px;min-height:44px}
+textarea{resize:vertical;min-height:84px}
+input::placeholder,textarea::placeholder{color:#7d739f}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.row.grow>*:first-child{flex:1 1 200px;min-width:0}
+.btn{font-family:var(--font-pixel);font-weight:700;font-size:17px;background:var(--pink);border:3px solid var(--ink);border-radius:12px;padding:8px 18px;min-height:44px;cursor:pointer;box-shadow:0 4px 0 var(--ink)}
+.btn:hover{background:var(--pink-deep)}
+.btn:active{background:#ff6aa5;box-shadow:0 1px 0 var(--ink);margin-top:3px;margin-bottom:-3px}
+.btn.alt{background:var(--lilac)}
+.btn.alt:hover{background:#c7b3fb}
+.btn.go{background:var(--mint)}
+.btn.go:hover{background:#a9ecc8}
+.btn.small{font-size:14px;padding:4px 12px;min-height:36px;box-shadow:0 3px 0 var(--ink)}
+.btn:disabled{background:#e9e4f5;color:#6d6492;cursor:not-allowed;box-shadow:0 4px 0 #9a90bd;border-color:#6d6492}
+.btn.danger{background:#ffd3dc}
+.err{color:var(--bad);font-weight:800;font-size:15px}
+.ok{color:#1d6a45;font-weight:800;font-size:15px}
+.banner{border:3px solid var(--ink);border-radius:12px;background:#ffe3ea;padding:10px 14px;font-weight:700}
+.check{display:flex;gap:10px;align-items:flex-start;font-weight:700}
+.check input{width:22px;height:22px;margin:2px 0 0;accent-color:var(--pink-deep);flex:none}
+
+/* pickers */
+.picker{display:flex;flex-wrap:wrap;gap:8px}
+.pick{border:3px solid var(--ink);border-radius:10px;background:#fff;padding:3px;cursor:pointer;line-height:0;width:52px;height:52px;display:flex;align-items:center;justify-content:center}
+.pick:hover{background:var(--pink-soft)}
+.pick[aria-pressed=true]{background:var(--butter);box-shadow:0 0 0 3px var(--pink-deep)}
+.swatch{width:44px;height:44px;border-radius:10px;border:3px solid var(--ink);cursor:pointer;padding:0}
+.swatch[aria-pressed=true]{box-shadow:0 0 0 3px var(--ink),0 0 0 6px var(--butter)}
+.preview{display:flex;align-items:center;gap:12px;background:var(--pink-soft);border:3px dashed var(--lilac-deep);border-radius:12px;padding:10px 14px}
+.preview .nm{font-weight:800;font-size:20px;overflow-wrap:anywhere}
+.px{display:block;image-rendering:pixelated}
+
+/* me */
+.me{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+.me .nm{font-weight:800;font-size:22px;overflow-wrap:anywhere}
+.me .who{display:flex;flex-direction:column;flex:1 1 160px;min-width:0}
+
+.authrow{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-bottom:20px;background:#fff;border:3px solid var(--ink);border-radius:12px;padding:8px 12px}
+.authrow .hint{flex:1 1 220px}
+/* wishlist */
+.wish-form{display:flex;flex-direction:column;gap:12px}
+.wishes li{flex-wrap:wrap}
+.wishes li.editing{outline:3px dashed var(--ink);outline-offset:2px}
+.wishes .acts{display:flex;gap:6px;flex:none}
+.wish-form>div:not(.row){display:flex;flex-direction:column;gap:4px;min-width:0}
+a.shop{display:inline-block;margin-left:8px;font-family:var(--font-pixel);font-weight:700;font-size:13px;color:var(--ink);background:#ffd3bd;border:2px solid var(--ink);border-radius:8px;padding:0 8px;text-decoration:none;vertical-align:middle}
+a.shop:hover{background:#ffbf9f}
+.wishes{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}
+.wishes li{display:flex;gap:10px;align-items:center;background:var(--butter);border:3px solid var(--ink);border-radius:10px;padding:6px 8px 6px 12px;font-weight:700}
+.wishes li span{flex:1 1 auto;min-width:0;overflow-wrap:anywhere}
+.wishes.plain li{background:#fff;padding:6px 12px}
+.count{font-family:var(--font-pixel);font-weight:700;background:#fff;border:2px solid var(--ink);border-radius:8px;padding:0 8px;margin-left:auto;font-size:15px}
+
+/* party */
+.party{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:10px;list-style:none;margin:0;padding:0}
+.party li{border:3px solid var(--ink);border-radius:12px;background:#fff;padding:10px 6px;display:flex;flex-direction:column;align-items:center;gap:4px;text-align:center}
+.party li.you{background:var(--pink-soft)}
+.party .nm{font-weight:800;overflow-wrap:anywhere;line-height:1.2}
+.party .sub{font-size:13px;font-weight:700;color:var(--muted)}
+.party .btn{margin-top:4px}
+
+/* mission */
+.mission{display:flex;flex-direction:column;gap:12px}
+.locked{display:flex;gap:14px;align-items:center;background:var(--lilac);border:3px dashed var(--ink);border-radius:12px;padding:14px}
+.target{display:flex;gap:14px;align-items:center;background:var(--mint);border:3px solid var(--ink);border-radius:12px;padding:14px}
+.target .nm{font-family:var(--font-body);font-weight:800;font-size:24px;overflow-wrap:anywhere;line-height:1.2}
+.kv{display:flex;flex-wrap:wrap;gap:8px}
+.kv span{background:#fff;border:2px solid var(--ink);border-radius:8px;padding:2px 10px;font-weight:700;font-size:14px}
+
+/* how to */
+.steps{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:14px;list-style:none;margin:0;padding:0}
+.steps li{display:flex;flex-direction:column;gap:6px;background:var(--pink-soft);border:3px solid var(--ink);border-radius:12px;padding:12px}
+.steps b{font-family:var(--font-pixel);font-size:18px}
+.steps p{font-size:15px;font-weight:600}
+
+.warnbox{background:#ffe3ea;border:3px solid var(--ink);border-radius:12px;padding:12px 14px;display:flex;flex-direction:column;gap:10px;font-weight:700}
+.warnbox b{font-family:var(--font-pixel);font-size:22px}
+.sealed-row{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;align-items:center;border:3px solid var(--ink);border-radius:10px;padding:8px 12px;background:#fff;font-weight:700;overflow-wrap:anywhere}
+.sealed-row .hint{font-weight:700}
+@media (max-width:640px){.sealed-row{grid-template-columns:minmax(0,1fr)}}
+.reveal-note{background:var(--butter);border:3px solid var(--ink);border-radius:12px;padding:10px 14px;font-weight:700;margin-bottom:20px}
+.stat{display:flex;gap:10px;flex-wrap:wrap}
+.stat .pill{background:#fff}
+.sep{height:0;border-top:3px dashed var(--lilac-deep);margin:4px 0}
+.note{font-size:14px;font-weight:600;color:var(--muted)}
+.admin-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.admin-row .nm{font-weight:800;flex:1 1 140px;overflow-wrap:anywhere}
+.fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px}
+.fields>div{display:flex;flex-direction:column;gap:4px;min-width:0}
+.fields .wide{grid-column:1/-1}
+</style>
+</head>
+<body>
+<div class="side side-l" aria-hidden="true"></div>
+<div class="side side-r" aria-hidden="true"></div>
+<main id="app">
+
+  <header class="hero">
+    <div class="decor" id="decor" aria-hidden="true"></div>
+    <div class="hero-inner">
+      <p class="tag">Team gift exchange</p>
+      <h1 id="h-title">Secret Santa Arcade</h1>
+      <p class="blurb" id="h-blurb">Ho ho ho! Pick a secret codename, build your wishlist, and wait for the big draw.</p>
+      <div class="facts">
+        <div class="fact"><span class="k">Joining closes</span><strong id="f-join">TBD</strong></div>
+        <div class="fact"><span class="k">Gift budget</span><strong id="f-budget">TBD</strong></div>
+      </div>
+    </div>
+  </header>
+
+  <div id="banner" class="banner" role="status" hidden></div>
+
+  <section id="loading" class="win" aria-live="polite">
+    <h2 class="win-title sky">Loading<span class="dots" aria-hidden="true"><i></i><i></i><i></i></span></h2>
+    <div class="win-body"><p id="loading-text">Getting the arcade ready...</p></div>
+  </section>
+
+  <section id="gate" class="win" hidden>
+    <h2 class="win-title butter">Sign in to play<span class="dots" aria-hidden="true"><i></i><i></i><i></i></span></h2>
+    <div class="win-body">
+      <p>Sign in with your Google account to join.</p>
+      <div class="row"><button type="button" class="btn go" id="gate-btn" data-act="google-in">Continue with Google</button></div>
+      <p class="err" id="gate-err" role="alert"></p>
+    </div>
+  </section>
+
+  <div id="game" hidden>
+    <div id="auth-row" class="authrow" hidden>
+      <span id="auth-text" class="hint"></span>
+      <button type="button" class="btn small go" id="google-btn" data-act="google-in">Continue with Google</button>
+      <button type="button" class="btn small alt" id="google-out" data-act="google-out" hidden>Sign out</button>
+      <span class="err" id="auth-err" role="alert"></span>
+    </div>
+    <p id="reveal-note" class="reveal-note" role="status" hidden></p>
+    <div class="grid">
+      <div class="col">
+
+        <section id="join-card" class="win" hidden>
+          <h2 class="win-title" id="join-title">Choose your player<span class="dots" aria-hidden="true"><i></i><i></i><i></i></span></h2>
+          <div class="win-body">
+            <div>
+              <label for="codename">Your secret codename</label>
+              <input type="text" id="codename" autocomplete="off" placeholder="Captain Marshmallow" aria-describedby="codename-hint">
+              <p class="hint" id="codename-hint">Teammates only ever see this name, so it must not be your real name.</p>
+            </div>
+            <div>
+              <label for="realname">Your real name</label>
+              <input type="text" id="realname" autocomplete="off" placeholder="First and last name" aria-describedby="realname-hint">
+              <p class="hint" id="realname-hint">Kept sealed. Teammates never see it, and the organizer can't open it until the day of the event.</p>
+            </div>
+            <div>
+              <span class="lab" id="lab-buddy">Pick a pixel buddy</span>
+              <div class="picker" id="sprite-picker" role="group" aria-labelledby="lab-buddy"></div>
+            </div>
+            <div>
+              <span class="lab" id="lab-color">Pick a color</span>
+              <div class="picker" id="color-picker" role="group" aria-labelledby="lab-color"></div>
+            </div>
+            <div class="preview" aria-hidden="true"><span id="preview-av"></span><span class="nm" id="preview-nm">Your codename</span></div>
+            <label class="check" id="pledge-row"><input type="checkbox" id="pledge"><span>I promise my code name is NOT my real name!</span></label>
+            <p class="err" id="join-err" role="alert"></p>
+            <div class="row">
+              <button type="button" class="btn go" id="join-btn" data-act="save-profile" disabled>Join the game</button>
+              <button type="button" class="btn alt" id="cancel-edit" data-act="cancel-edit" hidden>Cancel</button>
+            </div>
+          </div>
+        </section>
+
+        <section id="closed-card" class="win" hidden>
+          <h2 class="win-title butter">Round already started<span class="dots" aria-hidden="true"><i></i><i></i><i></i></span></h2>
+          <div class="win-body">
+            <p>Names have already been drawn, so new players can't join this round.</p>
+            <p class="hint">Want in? Ask the organizer to redo the draw with you included.</p>
+          </div>
+        </section>
+
+        <section id="me-card" class="win" hidden>
+          <h2 class="win-title">Your player<span class="dots" aria-hidden="true"><i></i><i></i><i></i></span></h2>
+          <div class="win-body">
+            <div class="me">
+              <span id="me-av"></span>
+              <div class="who"><span class="hint">Playing as</span><span class="nm" id="me-nm"></span></div>
+              <button type="button" class="btn alt small" data-act="edit-profile">Edit</button>
+            </div>
+            <div class="row" id="leave-row">
+              <button type="button" class="btn small danger" id="leave-btn" data-act="leave">Leave game</button>
+              <button type="button" class="btn small alt" id="leave-cancel" data-act="leave-cancel" hidden>Keep me in</button>
+            </div>
+          </div>
+        </section>
+
+        <section id="wish-card" class="win" hidden>
+          <h2 class="win-title mint">My wishlist<span class="count" id="wish-count">0/10</span></h2>
+          <div class="win-body">
+            <p class="hint">Add up to 10 things you'd love. Your Secret Santa will see this list.</p>
+            <ul class="wishes" id="wish-list"></ul>
+            <div class="wish-form" id="wish-form">
+              <div>
+                <label for="wish-input" class="lab">Wishlist item</label>
+                <input type="text" id="wish-input" maxlength="80" autocomplete="off" placeholder="Cozy socks, a good pen, snacks...">
+              </div>
+              <div>
+                <label for="wish-link" class="lab">Shopee link (optional)</label>
+                <input type="text" id="wish-link" autocomplete="off" inputmode="url" placeholder="Paste the Shopee link here" aria-describedby="wish-link-hint">
+                <p class="hint" id="wish-link-hint">Your Secret Santa gets a button that opens it. Links from shopee.vn and shp.ee work.</p>
+              </div>
+              <div class="row"><button type="button" class="btn" id="wish-add" data-act="add-wish">Add to wishlist</button><button type="button" class="btn alt" id="wish-cancel" data-act="cancel-wish-edit" hidden>Cancel</button></div>
+            </div>
+            <p class="err" id="wish-err" role="alert"></p>
+          </div>
+        </section>
+
+      </div>
+      <div class="col">
+
+        <section id="mission-card" class="win" hidden>
+          <h2 class="win-title lilac">My mission<span class="dots" aria-hidden="true"><i></i><i></i><i></i></span></h2>
+          <div class="win-body mission" id="mission-body"></div>
+        </section>
+
+        <section id="party-card" class="win">
+          <h2 class="win-title sky">The party<span class="count" id="party-count">0</span></h2>
+          <div class="win-body">
+            <ul class="party" id="party-list"></ul>
+            <p class="hint" id="party-empty" hidden>Nobody has joined yet. Be the first player.</p>
+          </div>
+        </section>
+
+      </div>
+    </div>
+
+    <section id="org-card" class="win" hidden style="margin-top:20px">
+      <h2 class="win-title butter">Organizer controls<span class="dots" aria-hidden="true"><i></i><i></i><i></i></span></h2>
+      <div class="win-body">
+        <div class="fields">
+          <div class="wide"><label for="org-title">Game title</label><input type="text" id="org-title" maxlength="80"></div>
+          <div class="wide"><label for="org-blurb">Welcome message</label><textarea id="org-blurb" maxlength="240"></textarea></div>
+          <div><label for="org-budget">Gift budget</label><input type="text" id="org-budget" maxlength="24" placeholder="$15"></div>
+          <div><label for="org-join">Joining closes</label><input type="date" id="org-join"></div>
+          <div><label for="org-gift">Send gifts by</label><input type="date" id="org-gift"></div>
+        </div>
+        <div class="row">
+          <button type="button" class="btn alt" data-act="save-cfg">Save settings</button>
+          <span class="ok" id="org-ok" role="status"></span>
+          <button type="button" class="btn alt small" data-act="lock">Lock controls</button>
+        </div>
+        <div class="sep"></div>
+        <div>
+          <span class="lab">Google sign-in</span>
+          <p class="note" id="req-note"></p>
+        </div>
+        <div class="row"><button type="button" class="btn alt" id="req-btn" data-act="toggle-require">Require Google sign-in</button></div>
+        <div class="sep"></div>
+        <div class="stat"><span class="pill" id="org-count">0 players</span><span class="pill" id="org-phase">Open for joining</span></div>
+        <p class="note" id="org-note"></p>
+        <div class="row">
+          <button type="button" class="btn go" id="draw-btn" data-act="draw">Draw names</button>
+          <button type="button" class="btn danger" id="redo-btn" data-act="redo" hidden>Redo the draw</button>
+          <button type="button" class="btn alt" id="redo-cancel" data-act="redo-cancel" hidden>Keep the draw</button>
+        </div>
+        <p class="err" id="org-err" role="alert"></p>
+        <div class="sep"></div>
+        <div>
+          <span class="lab">Sealed real names</span>
+          <p class="note" id="seal-note"></p>
+        </div>
+        <div class="row">
+          <button type="button" class="btn danger" id="reveal-btn" data-act="reveal-ask">Open the sealed names</button>
+        </div>
+        <div id="warn-box" class="warnbox" hidden>
+          <b>You can see everything.</b>
+          <span>This shows every player's real name next to their codename, and who is gifting to whom. Players will be told you opened it, and it can't be sealed again.</span>
+          <div class="row">
+            <button type="button" class="btn danger" data-act="reveal-go">Yes, show me everything</button>
+            <button type="button" class="btn alt" data-act="reveal-cancel">Keep them sealed</button>
+          </div>
+        </div>
+        <p class="err" id="seal-err" role="alert"></p>
+        <div id="seal-list" style="display:flex;flex-direction:column;gap:8px"></div>
+        <div class="sep"></div>
+        <div>
+          <span class="lab">Players</span>
+          <p class="note">Remove a player who picked an unsuitable codename. Removing is only possible before the draw.</p>
+        </div>
+        <div id="org-players" style="display:flex;flex-direction:column;gap:8px"></div>
+      </div>
+    </section>
+
+    <section class="win" style="margin-top:20px">
+      <h2 class="win-title">How to play<span class="dots" aria-hidden="true"><i></i><i></i><i></i></span></h2>
+      <div class="win-body">
+        <ol class="steps" id="steps"></ol>
+      </div>
+    </section>
+    <div id="claim-row" class="row" style="margin-top:20px" hidden>
+      <label for="org-key" class="lab">Organizer?</label>
+      <input type="password" id="org-key" autocomplete="off" placeholder="Enter organizer key" style="max-width:260px">
+      <button type="button" class="btn alt small" data-act="unlock">Unlock</button>
+      <span id="claim-msg" class="err" role="status"></span>
+    </div>
+  </div>
+
+</main>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/dist/umd/supabase.js"></script>
+<script>
+(() => {
+'use strict';
+
+/* ---------- pixel art ---------- */
+const PAL = { o:'#4b3f72', e:'#3b2f5c', p:'#ff8fb1', w:'#ffffff', y:'#ffb347', r:'#ff6f91', l:'#b7a6f0', g:'#ffd84d' };
+const COLORS = [
+  { name:'Pink',   hex:'#ffc2d6' },
+  { name:'Lilac',  hex:'#d8c6ff' },
+  { name:'Sky',    hex:'#b8e4ff' },
+  { name:'Mint',   hex:'#b9f0d0' },
+  { name:'Butter', hex:'#fff0a8' },
+  { name:'Peach',  hex:'#ffd0a8' }
+];
+const SPRITES = [
+  { name:'Ghost', rows:[
+    '...oooo...','..obbbbo..','.obbbbbbo.','.obebbebo.','.obbbbbbo.',
+    '.obpbbpbo.','.obbbbbbo.','.obbbbbbo.','.obobbobo.','..o.oo.o..'] },
+  { name:'Cat', rows:[
+    'oo......oo','obo....obo','obbbbbbbbo','obbbbbbbbo','obebbbbebo',
+    'obbbbbbbbo','obpbbbbpbo','obbbbbbbbo','.obbbbbbo.','..oooooo..'] },
+  { name:'Bunny', rows:[
+    '.ooo..ooo.','.obo..obo.','.obo..obo.','.obboobbo.','obbbbbbbbo',
+    'obebbbbebo','obpbbbbpbo','obbbbbbbbo','.obbbbbbo.','..oooooo..'] },
+  { name:'Slime', rows:[
+    '..........','...oooo...','..obbbbo..','.obbbbbbo.','obbebbebbo',
+    'obbbbbbbbo','obpbbbbpbo','obbbbbbbbo','.oobbbboo.','...oooo...'] },
+  { name:'Mushroom', rows:[
+    '...oooo...','..obwwbo..','.obbbbbbo.','obwbbbbwbo','obbbbbbbbo',
+    'oooooooooo','.owwwwwwo.','.owewwewo.','.owpwwpwo.','..oooooo..'] },
+  { name:'Star', rows:[
+    '....oo....','...obbo...','...obbo...','ooobbbbooo','obbbbbbbbo',
+    '.obebbebo.','.obpbbpbo.','..obbbbo..','.obboobbo.','.ooo..ooo.'] },
+  { name:'Bear', rows:[
+    '.oo....oo.','obbo..obbo','obbbooobbo','obbbbbbbbo','obebbbbebo',
+    'obbwoowbbo','obpwwwwpbo','obbbbbbbbo','.obbbbbbo.','..oooooo..'] },
+  { name:'Chick', rows:[
+    '...oooo...','..obbbbo..','.obbbbbbo.','obbebbebbo','obbbyybbbo',
+    'obpbbbbpbo','obbbbbbbbo','.obbbbbbo.','..oooooo..','..yy..yy..'] },
+  { name:'Heart', rows:[
+    '.ooo..ooo.','obbboobbbo','obbbbbbbbo','obebbbbebo','obbbbbbbbo',
+    'obpbbbbpbo','.obbbbbbo.','..obbbbo..','...obbo...','....oo....'] },
+  { name:'Penguin', rows:[
+    '...oooo...','..obbbbo..','.obbbbbbo.','.obebbebo.','.obbyybbo.',
+    'obbwwwwbbo','obbwwwwbbo','obbwwwwbbo','.obbwwbbo.','..yy..yy..'] },
+  { name:'Frog', rows:[
+    '.oo....oo.','owwo..owwo','oeobbbboeo','obbbbbbbbo','obbbbbbbbo',
+    'obpbbbbpbo','obboooobbo','obbbbbbbbo','.obbbbbbo.','..oooooo..'] },
+  { name:'Panda', rows:[
+    'ooo....ooo','ooo....ooo','.obbbbbbo.','obbbbbbbbo','oboobboobo',
+    'obowbbwobo','obbboobbbo','obpbbbbpbo','.obbbbbbo.','..oooooo..'] },
+  { name:'Fox', rows:[
+    'oo......oo','opo....opo','obbo..obbo','obbbbbbbbo','obbbbbbbbo',
+    'obebbbbebo','obbwbbwbbo','.owwwwwwo.','..owoowo..','...oooo...'] },
+  { name:'Octopus', rows:[
+    '...oooo...','..obbbbo..','.obbbbbbo.','obbbbbbbbo','obebbbbebo',
+    'obbbbbbbbo','obpbbbbpbo','obbbbbbbbo','obbobbobbo','oo.oooo.oo'] },
+  { name:'Alien', rows:[
+    'r........r','.o......o.','..oooooo..','.obbbbbbo.','obbbbbbbbo',
+    'obeebbeebo','obeebbeebo','.obbbbbbo.','..obbbbo..','...oooo...'] },
+  { name:'Robot', rows:[
+    '....oo....','....rr....','.oooooooo.','obbbbbbbbo','obwwbbwwbo',
+    'obwebbewbo','obbbbbbbbo','oboooooobo','.oooooooo.','..oo..oo..'] },
+  { name:'Cupcake', rows:[
+    '....rr....','...oooo...','..obbbbo..','.obwbbwbo.','obbbbbbbbo',
+    'oooooooooo','.oyyyyyyo.','.oyeyyeyo.','.oypyypyo.','..oooooo..'] },
+  { name:'Snowman', rows:[
+    '...oooo...','..oooooo..','..obbbbo..','..owwwwo..','.owewwewo.',
+    '.owwyywwo.','.obbbbbbo.','owwwwwwwwo','owwwoowwwo','.oooooooo.'] },
+  { name:'Xmas tree', rows:[
+    '....gg....','...obbo...','..obbbbo..','..obrbbo..','.obebbebo.',
+    '.obpbbpbo.','obbbbbbbbo','obybbbbrbo','oooooooooo','....yy....'] }
+];
+const CLOUD = ['....ooo.......','..oowwwoooo...','.owwwwwwwwwoo.','owwwwwwwwwwwwo','owwwwwwwwwwwwo','.oooooooooooo.'];
+const SPARK = ['..g..','..g..','ggggg','..g..','..g..'];
+const GIFT  = ['..rr..rr..','.rrrrrrrr.','..rrrrrr..','oooooooooo','obbbrrbbbo','obbbrrbbbo','orrrrrrrro','obbbrrbbbo','obbbrrbbbo','oooooooooo'];
+const HEARTS = ['.rr.rr.','rrrrrrr','rrrrrrr','.rrrrr.','..rrr..','...r...'];
+
+function svg(rows, pal, px){
+  const w = rows[0].length, h = rows.length, g = {};
+  rows.forEach((row, y) => { for (let x = 0; x < row.length; x++){ const c = row[x]; if (c !== '.') (g[c] = g[c] || []).push('M'+x+' '+y+'h1v1h-1z'); } });
+  const paths = Object.keys(g).map(c => '<path fill="'+pal[c]+'" d="'+g[c].join('')+'"/>').join('');
+  return '<svg class="px" viewBox="0 0 '+w+' '+h+'" width="'+(w*px)+'" height="'+(h*px)+'" shape-rendering="crispEdges" aria-hidden="true">'+paths+'</svg>';
+}
+function avatar(sprite, color, px){
+  const s = SPRITES[sprite] || SPRITES[0], c = COLORS[color] || COLORS[0];
+  return svg(s.rows, Object.assign({ b:c.hex }, PAL), px);
+}
+
+/* ---------- helpers ---------- */
+const $ = id => document.getElementById(id);
+const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const MON = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+function fmtDate(s){ const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s || ''); return m && +m[2] >= 1 && +m[2] <= 12 ? (+m[3]) + ' ' + MON[+m[2]-1] : 'TBD'; }
+const norm = s => String(s || '').replace(/đ/gi, 'd').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+const words = s => norm(s).split(/[^a-z0-9]+/).filter(Boolean);
+function resemblesRealName(code, real){
+  const rw = words(real).filter(w => w.length >= 2);
+  if (!rw.length) return false;
+  const cw = words(code), cj = cw.join(''), rj = rw.join('');
+  if (rj.length >= 4 && cj.includes(rj)) return true;
+  return rw.some(w => cw.includes(w) || (w.length >= 4 && cj.includes(w)));
+}
+function rnd(n){ const b = new Uint32Array(1), lim = Math.floor(4294967296 / n) * n; let x; do { crypto.getRandomValues(b); x = b[0]; } while (x >= lim); return x % n; }
+function shuffle(a){ for (let i = a.length - 1; i > 0; i--){ const j = rnd(i + 1); const t = a[i]; a[i] = a[j]; a[j] = t; } return a; }
+const MAX_WISH = 10;
+const SHOPEE_RE = /^https:\/\/([a-z0-9-]+\.)*(shopee\.(vn|sg|ph|tw|id|th|my|br|mx|cl|pl|es|fr|in|co\.id|co\.th|com|com\.vn|com\.my|com\.sg|com\.ph|com\.tw|com\.br|com\.mx|com\.co)|shp\.ee|shope\.ee)(\/|\?|$)/i;
+function wishLabel(w){
+  const link = w.u && SHOPEE_RE.test(w.u) ? '<a class="shop" href="' + esc(w.u) + '" target="_blank" rel="noopener noreferrer">Shopee</a>' : '';
+  return esc(w.t) + link;
+}
+function parseShopee(raw){
+  let v = String(raw || '').trim();
+  if (!v) return { url: null };
+  const m = v.match(/https?:\/\/[^\s]+/i);
+  v = m ? m[0] : v.split(/\s+/).pop();
+  v = v.replace(/^http:\/\//i, 'https://');
+  if (!/^https:\/\//i.test(v)) v = 'https://' + v;
+  v = v.replace(/[)\].,;]+$/, '');
+  if (v.length > 300 || !SHOPEE_RE.test(v)) return { error: true };
+  return { url: v };
+}
+
+const DEFAULT_CFG = {
+  title: 'Secret Santa Arcade',
+  blurb: 'Ho ho ho! Pick a secret codename, build your wishlist, and wait for the big draw. Keep it secret, keep it fun.',
+  budget: '300.000 VND', joinUntil: '2026-12-22', giftBy: '', drawn: false, revealOn: '', revealedAt: '', requireGoogle: false
+};
+
+/* ---------- state ---------- */
+const S = {
+  db: null, uid: null, isAdmin: false, realName: '',
+  cfg: Object.assign({}, DEFAULT_CFG), cfgReady: false,
+  players: [], playersReady: false,
+  assign: null, assignErr: '',
+  editing: false, sprite: 0, color: 0,
+  revealed: false, editIdx: null, google: null, googleOn: false, googleName: '', accessToken: '', myRealName: '', sealed: null, confirmReveal: false, pbusy: false, wbusy: false, confirmRedo: false, confirmLeave: false, confirmRemove: null,
+  formKey: '', orgFilled: false, busy: false
+};
+const me = () => S.players.find(p => p.id === S.uid) || null;
+
+/* ---------- decor and static content ---------- */
+function buildDecor(){
+  const items = [
+    ['c', 4, 8, 5, 0.9], ['c', 70, 4, 6, 0.9], ['c', 40, 70, 4, 0.7],
+    ['s', 58, 18, 4, 1], ['s', 90, 52, 3, 1], ['s', 24, 60, 3, 1], ['s', 82, 80, 4, 1],
+    ['h', 92, 14, 4, 1], ['h', 48, 8, 3, 1], ['g', 86, 62, 5, 1]
+  ];
+  $('decor').innerHTML = items.map(([k, x, y, px, o]) => {
+    const art = k === 'c' ? svg(CLOUD, Object.assign({ w:'#fff', o:PAL.l }, {}), px)
+      : k === 's' ? svg(SPARK, PAL, px)
+      : k === 'h' ? svg(HEARTS, PAL, px)
+      : svg(GIFT, Object.assign({ b:'#d8c6ff' }, PAL), px);
+    return '<span class="d" style="left:'+x+'%;top:'+y+'%;opacity:'+o+'">'+art+'</span>';
+  }).join('');
+}
+function buildPickers(){
+  $('sprite-picker').innerHTML = SPRITES.map((s, i) =>
+    '<button type="button" class="pick" data-act="pick-sprite" data-i="'+i+'" aria-label="'+esc(s.name)+'" aria-pressed="false">'+avatar(i, S.color, 5)+'</button>').join('');
+  $('color-picker').innerHTML = COLORS.map((c, i) =>
+    '<button type="button" class="swatch" data-act="pick-color" data-i="'+i+'" style="background:'+c.hex+'" aria-label="'+esc(c.name)+'" aria-pressed="false"></button>').join('');
+}
+function buildSteps(){
+  const steps = [
+    [0, 'Pick a codename', 'Choose a name that is not your real name, plus a pixel buddy.'],
+    [3, 'Make a wishlist', 'Add up to 10 ideas so your Santa knows what you like.'],
+    [4, 'Wait for the draw', 'The organizer draws names once sign-ups close.'],
+    [7, 'Gift in secret', 'Reveal who you are gifting, stay within budget, and keep quiet.']
+  ];
+  $('steps').innerHTML = steps.map(([sp, t, d], i) =>
+    '<li>'+avatar(sp, i, 4)+'<b>'+(i+1)+'. '+esc(t)+'</b><p>'+esc(d)+'</p></li>').join('');
+}
+
+/* ---------- render ---------- */
+function paintPickers(){
+  document.querySelectorAll('#sprite-picker .pick').forEach((b, i) => {
+    b.setAttribute('aria-pressed', String(i === S.sprite));
+    b.innerHTML = avatar(i, S.color, 5);
+  });
+  document.querySelectorAll('#color-picker .swatch').forEach((b, i) => b.setAttribute('aria-pressed', String(i === S.color)));
+  $('preview-av').innerHTML = avatar(S.sprite, S.color, 6);
+  const v = $('codename').value.trim();
+  $('preview-nm').textContent = v || 'Your codename';
+}
+function renderHero(){
+  const c = S.cfg;
+  $('h-title').textContent = c.title || DEFAULT_CFG.title;
+  $('h-blurb').textContent = c.blurb || DEFAULT_CFG.blurb;
+  $('f-join').textContent = fmtDate(c.joinUntil);
+  $('f-budget').textContent = c.budget || 'TBD';
+  document.title = (c.title || DEFAULT_CFG.title);
+}
+function renderProfile(){
+  const mine = me(), drawn = !!S.cfg.drawn;
+  const showForm = (!mine && !drawn) || S.editing;
+  $('join-card').hidden = !showForm;
+  $('closed-card').hidden = !(!mine && drawn);
+  $('me-card').hidden = !(mine && !S.editing);
+  if (showForm){
+    const key = mine ? 'edit' : 'new';
+    if (S.formKey !== key){
+      S.formKey = key;
+      $('codename').value = mine ? mine.codename : '';
+      $('realname').value = mine ? (S.myRealName || '') : (S.googleName || '');
+      $('pledge').checked = false;
+      S.sprite = mine ? (mine.sprite | 0) : S.sprite;
+      S.color = mine ? (mine.color | 0) : S.color;
+      $('join-err').textContent = '';
+      $('join-title').firstChild.textContent = mine ? 'Edit your player' : 'Choose your player';
+      $('join-btn').textContent = mine ? 'Save changes' : 'Join the game';
+      $('cancel-edit').hidden = !mine;
+      paintPickers();
+    }
+  } else { S.formKey = ''; }
+  if (showForm) syncJoinBtn();
+  if (mine){
+    $('me-av').innerHTML = avatar(mine.sprite | 0, mine.color | 0, 7);
+    $('me-nm').textContent = mine.codename;
+    $('leave-btn').hidden = drawn;
+    $('leave-btn').textContent = S.confirmLeave ? 'Click again to leave' : 'Leave game';
+    $('leave-cancel').hidden = !S.confirmLeave;
+    $('leave-row').hidden = drawn;
+  }
+}
+function renderWish(){
+  const mine = me();
+  $('wish-card').hidden = !mine;
+  if (!mine) return;
+  const list = mine.wishlist || [];
+  if (S.editIdx !== null && S.editIdx >= list.length) S.editIdx = null;
+  const editing = S.editIdx !== null;
+  $('wish-count').textContent = list.length + '/' + MAX_WISH;
+  $('wish-list').innerHTML = list.length ? list.map((w, i) =>
+    '<li class="'+(i === S.editIdx ? 'editing' : '')+'"><span>'+wishLabel(w)+'</span><span class="acts">'
+    + '<button type="button" class="btn small alt" data-act="edit-wish" data-i="'+i+'" aria-label="Edit '+esc(w.t)+'">Edit</button>'
+    + '<button type="button" class="btn small alt" data-act="del-wish" data-i="'+i+'" aria-label="Remove '+esc(w.t)+'">Remove</button></span></li>').join('')
+    : '<li style="background:#fff"><span class="hint">Nothing here yet. Add your first idea below.</span></li>';
+  const full = list.length >= MAX_WISH && !editing;
+  $('wish-input').disabled = full;
+  $('wish-link').disabled = full;
+  $('wish-add').disabled = full;
+  $('wish-add').textContent = editing ? 'Save changes' : 'Add to wishlist';
+  $('wish-cancel').hidden = !editing;
+  $('wish-input').placeholder = full ? 'Your list is full (10 of 10)' : 'Cozy socks, a good pen, snacks...';
+}
+function renderMission(){
+  const mine = me();
+  $('mission-card').hidden = !mine;
+  if (!mine) return;
+  const box = $('mission-body'), c = S.cfg;
+  if (!c.drawn){
+    box.innerHTML = '<div class="locked">'+svg(GIFT, Object.assign({ b:'#fff' }, PAL), 5)+'<div><b>Mission locked</b><p class="hint" style="color:var(--ink)">The organizer will draw names when sign-ups close. Come back then to see who you are gifting.</p></div></div>';
+    return;
+  }
+  if (S.assignErr){
+    box.innerHTML = '<p class="err">We could not load your match. Reload the page, and ask the organizer if it keeps happening.</p>';
+    return;
+  }
+  if (!S.assign){
+    box.innerHTML = '<p>You joined after the draw, so you have no match yet.</p><p class="hint">Ask the organizer to redo the draw with you included.</p>';
+    return;
+  }
+  const target = S.players.find(p => p.id === S.assign.to);
+  const facts = '<div class="kv"><span>Budget '+esc(c.budget || 'TBD')+'</span></div>';
+  if (!target){
+    box.innerHTML = '<p>Your match has left the game. Ask the organizer to redo the draw.</p>'+facts;
+    return;
+  }
+  if (!S.revealed){
+    box.innerHTML = '<div class="locked">'+svg(GIFT, Object.assign({ b:'#fff' }, PAL), 5)+'<div><b>Your match is ready</b><p class="hint" style="color:var(--ink)">Make sure nobody is looking over your shoulder.</p></div></div><div class="row"><button type="button" class="btn go" data-act="reveal">Reveal my person</button></div>'+facts;
+    return;
+  }
+  const list = target.wishlist || [];
+  box.innerHTML = '<span class="hint">You are the Secret Santa for</span>'
+    + '<div class="target">'+avatar(target.sprite | 0, target.color | 0, 8)+'<span class="nm">'+esc(target.codename)+'</span></div>'
+    + '<span class="lab">Their wishlist</span>'
+    + (list.length ? '<ul class="wishes plain">'+list.map(w => '<li><span>'+wishLabel(w)+'</span></li>').join('')+'</ul>'
+        : '<p class="hint">Their wishlist is empty so far. Check back later.</p>')
+    + facts
+    + '<div class="row"><button type="button" class="btn alt small" data-act="hide">Hide</button></div>';
+}
+function renderParty(){
+  const ps = S.players.slice().sort((a, b) => (a.joinedAt || 0) - (b.joinedAt || 0) || String(a.codename).localeCompare(String(b.codename)));
+  $('party-count').textContent = String(ps.length);
+  $('party-empty').hidden = ps.length > 0;
+  $('party-list').innerHTML = ps.map(p => {
+    const n = (p.wishlist || []).length;
+    return '<li class="'+(p.id === S.uid ? 'you' : '')+'">'+avatar(p.sprite | 0, p.color | 0, 6)
+      +'<span class="nm">'+esc(p.codename)+'</span><span class="sub">'+(p.id === S.uid ? 'You, ' : '')+n+(n === 1 ? ' wish' : ' wishes')+'</span></li>';
+  }).join('');
+}
+function renderOrg(){
+  $('org-card').hidden = !S.isAdmin;
+  $('claim-row').hidden = S.isAdmin;
+  if (!S.isAdmin) return;
+  const c = S.cfg, n = S.players.length;
+  if (!S.orgFilled && S.cfgReady){
+    S.orgFilled = true;
+    $('org-title').value = c.title || ''; $('org-blurb').value = c.blurb || '';
+    $('org-budget').value = c.budget || ''; $('org-join').value = c.joinUntil || ''; $('org-gift').value = c.giftBy || '';
+  }
+  $('org-count').textContent = n + (n === 1 ? ' player' : ' players');
+  $('org-phase').textContent = c.drawn ? 'Names drawn' : 'Open for joining';
+  $('org-phase').className = 'pill' + (c.drawn ? ' warn' : '');
+  $('draw-btn').hidden = !!c.drawn;
+  $('draw-btn').disabled = S.busy || n < 3;
+  $('redo-btn').hidden = !c.drawn;
+  $('redo-btn').disabled = S.busy;
+  $('redo-btn').textContent = S.confirmRedo ? 'Click again to redo the draw' : 'Redo the draw';
+  $('redo-cancel').hidden = !(c.drawn && S.confirmRedo);
+  $('org-note').textContent = c.drawn
+    ? 'Everyone can now reveal their match. Redoing the draw clears all current matches and opens joining again.'
+    : (n < 3 ? 'You need at least 3 players before you can draw.' : 'Each player gets exactly one person to gift, and nobody draws themselves. Pairings are kept secret from everyone, including you.');
+  $('org-players').innerHTML = n ? S.players.slice().sort((a, b) => (a.joinedAt || 0) - (b.joinedAt || 0)).map(p => {
+    const asking = S.confirmRemove === p.id;
+    return '<div class="admin-row">'+avatar(p.sprite | 0, p.color | 0, 4)+'<span class="nm">'+esc(p.codename)+'</span>'
+      + (c.drawn ? '' : '<button type="button" class="btn small danger" data-act="remove" data-id="'+esc(p.id)+'">'+(asking ? 'Click again to remove' : 'Remove')+'</button>')
+      + '</div>';
+  }).join('') : '<p class="hint">No players yet.</p>';
+  $('org-join').disabled = !!c.drawn; $('org-gift').disabled = !!c.drawn;
+  $('req-btn').textContent = c.requireGoogle ? 'Turn off the Google requirement' : 'Require Google sign-in';
+  $('req-note').textContent = c.requireGoogle ? 'Everyone must sign in with Google, so they can open their entry from any device.' : (S.googleOn ? 'Off. Anyone with the link can join without an account.' : 'Off. Turn on the Google provider in Supabase first, then switch this on.');
+  renderSealed();
+}
+function renderAuth(){
+  $('auth-row').hidden = !S.googleOn || (S.cfg.requireGoogle && !S.google);
+  if ($('auth-row').hidden) return;
+  $('auth-text').textContent = S.google
+    ? 'Signed in with Google. You can open your entry from any device.'
+    : 'Optional: sign in with Google to get back into your entry from any device.';
+  $('google-btn').hidden = !!S.google;
+  $('google-out').hidden = !S.google;
+}
+function renderRevealNote(){
+  const t = S.cfg.revealedAt, el = $('reveal-note');
+  el.hidden = !t;
+  if (t) el.textContent = 'Heads up: the organizer opened the sealed real-name list on ' + new Date(t).toLocaleDateString(undefined, { day: 'numeric', month: 'short' }) + '.';
+}
+function renderSealed(){
+  const c = S.cfg;
+  let msg = c.drawn
+    ? 'Sealed until ' + fmtDate(c.revealOn) + '. That date was fixed when the names were drawn and can no longer be changed.'
+    : 'Every real name is sealed, even from you. When you draw, the seal date is fixed to the "Send gifts by" date.';
+  if (c.revealedAt) msg += ' The list was already opened and players can see that.';
+  $('seal-note').textContent = msg;
+  $('reveal-btn').hidden = S.confirmReveal;
+  $('reveal-btn').disabled = !c.drawn;
+  $('warn-box').hidden = !S.confirmReveal;
+  $('seal-list').innerHTML = S.sealed
+    ? S.sealed.map(r => '<div class="sealed-row"><span>'+esc(r.codename)+'</span><span>'+esc(r.real_name)+'</span><span class="hint">'+(r.gifts_to ? 'gifts to '+esc(r.gifts_to) : 'no match')+'</span></div>').join('')
+      + '<div class="row"><button type="button" class="btn alt small" data-act="seal-hide">Hide the list</button></div>'
+    : '';
+}
+function renderAll(){
+  const ready = S.cfgReady && S.playersReady;
+  const locked = ready && S.cfg.requireGoogle && !S.google;
+  $('loading').hidden = ready;
+  $('game').hidden = !ready || locked;
+  $('gate').hidden = !locked;
+  if (locked){
+    $('gate-btn').disabled = !S.googleOn;
+    $('gate-err').textContent = S.googleOn ? '' : 'Google sign-in is not ready yet. Please ask the organizer.';
+  }
+  renderHero();
+  if (!ready) return;
+  renderProfile(); renderWish(); renderMission(); renderParty(); renderOrg(); renderRevealNote(); renderAuth();
+}
+function banner(msg){ const b = $('banner'); b.textContent = msg || ''; b.hidden = !msg; }
+function fail(e){ console.error(e); banner('Something went wrong talking to the game server. Reload the page. If it keeps happening, tell the organizer. (' + (e && e.message ? e.message : 'unknown error') + ')'); }
+
+/* ---------- backend (Supabase functions, no sign-in) ---------- */
+const SUPABASE_URL = 'https://YOUR-PROJECT-REF.supabase.co';   // Supabase: Project settings > API > Project URL
+const SUPABASE_KEY = 'YOUR-PUBLISHABLE-KEY';   // Supabase: Project settings > API > publishable key (safe to publish)
+
+async function rpc(name, args){
+  const res = await fetch(SUPABASE_URL + '/rest/v1/rpc/' + name, {
+    method: 'POST',
+    headers: Object.assign({ apikey: SUPABASE_KEY, 'Content-Type': 'application/json' }, S.accessToken ? { Authorization: 'Bearer ' + S.accessToken } : {}),
+    body: JSON.stringify(args || {})
+  });
+  let body = null;
+  try { body = await res.json(); } catch (e){ body = null; }
+  if (!res.ok){ const err = new Error((body && body.message) || ('HTTP ' + res.status)); err.code = body && body.code; throw err; }
+  return body;
+}
+
+/* a private token per browser identifies the player; the organizer key is typed in once */
+const store = {
+  get(k){ try { return localStorage.getItem(k); } catch (e){ return S.mem[k] || null; } },
+  set(k, v){ try { localStorage.setItem(k, v); } catch (e){ S.mem[k] = v; } },
+  del(k){ try { localStorage.removeItem(k); } catch (e){ delete S.mem[k]; } }
+};
+S.mem = {};
+function playerToken(){
+  let t = store.get('santa_token');
+  if (!t){ t = (crypto.randomUUID ? crypto.randomUUID() : '10000000-1000-4000-8000-100000000000'.replace(/[018]/g, c => (c ^ crypto.getRandomValues(new Uint8Array(1))[0] & 15 >> c / 4).toString(16))); store.set('santa_token', t); }
+  return t;
+}
+const TOKEN = playerToken();
+const orgKey = () => store.get('santa_org') || '';
+
+const mapPlayer = r => ({ id: r.id, codename: r.codename, sprite: r.sprite, color: r.color, wishlist: (r.wishlist || []).map(w => typeof w === 'string' ? { t: w } : w), joinedAt: Date.parse(r.joined_at) || 0 });
+const mapCfg = r => ({ title: r.title, blurb: r.blurb, budget: r.budget, joinUntil: r.join_until || '', giftBy: r.gift_by || '', drawn: !!r.drawn, revealOn: r.reveal_on || '', revealedAt: r.revealed_at || '', requireGoogle: !!r.require_google });
+
+let loadingNow = false, loadAgain = false, loadPromise = null;
+function loadAll(){
+  if (loadingNow){ loadAgain = true; return loadPromise; }
+  loadingNow = true;
+  loadPromise = (async () => {
+  try {
+    do {
+      loadAgain = false;
+      const d = await rpc('get_state', { p_token: TOKEN });
+      S.cfg = Object.assign({}, DEFAULT_CFG, d.config ? mapCfg(d.config) : {});
+      S.players = (d.players || []).map(mapPlayer);
+      S.uid = d.me || null;
+      S.myRealName = d.me_real_name || '';
+      S.assign = d.assign ? { to: d.assign } : null;
+      S.cfgReady = true; S.playersReady = true;
+      banner('');
+      renderAll();
+    } while (loadAgain);
+  } catch (e){ fail(e); }
+  finally { loadingNow = false; }
+  })();
+  return loadPromise;
+}
+async function checkOrganizer(){
+  const k = orgKey();
+  S.isAdmin = false;
+  if (!k) return;
+  try { S.isAdmin = !!(await rpc('is_organizer', { p_key: k })); } catch (e){ S.isAdmin = false; }
+  if (!S.isAdmin) store.del('santa_org');
+}
+
+/* ---------- actions ---------- */
+function syncJoinBtn(){
+  const mine = me(), code = $('codename').value.trim();
+  const needs = !mine || norm(mine.codename) !== norm(code);
+  $('pledge-row').hidden = !needs;
+  $('join-btn').disabled = !!S.pbusy || (needs && !$('pledge').checked);
+}
+async function saveProfile(){
+  if (S.pbusy) return;
+  const err = $('join-err'); err.textContent = '';
+  const mine = me();
+  const code = $('codename').value.trim().replace(/\s+/g, ' ');
+  if (code.length < 1){ err.textContent = 'Enter a codename.'; return; }
+  const changed = !mine || norm(mine.codename) !== norm(code);
+  if (changed && !$('pledge').checked){ err.textContent = 'Tick the box to promise your code name is not your real name.'; return; }
+  const real = $('realname').value.trim().replace(/\s+/g, ' ');
+  if (real.length < 1){ err.textContent = 'Enter your real name. It stays sealed.'; return; }
+  if (resemblesRealName(code, real)){ err.textContent = 'That codename looks too much like your real name. Pick something playful that nobody could guess.'; return; }
+  S.pbusy = true; syncJoinBtn();
+  try {
+    const args = { p_token: TOKEN, p_codename: code, p_real_name: real, p_sprite: S.sprite, p_color: S.color };
+    await rpc(mine ? 'update_profile' : 'join_game', args);
+    S.editing = false; S.formKey = '';
+    await loadAll();
+  } catch (e){
+    console.error(e);
+    err.textContent = e.code === '23505' ? 'Someone already took that codename. Try another one.'
+      : /sign_in_required/.test(e.message) ? 'Please sign in with Google first.'
+      : /already_joined/.test(e.message) ? 'You already joined this game on another device. Reload the page.'
+      : /codename_is_real_name/.test(e.message) ? 'That codename is your real name. Pick something playful.'
+      : /round_started/.test(e.message) ? 'The names have already been drawn, so this round is closed.'
+      : 'Could not save. Check your connection and try again.';
+  } finally { S.pbusy = false; renderAll(); syncJoinBtn(); }
+}
+let wishChain = Promise.resolve(), addingNow = false;
+function saveWishlist(compute, errMsg){
+  const run = async () => {
+    const mine = me(); if (!mine) return false;
+    const list = compute((mine.wishlist || []).slice());
+    if (!list) return false;
+    try {
+      await rpc('set_wishlist', { p_token: TOKEN, p_list: list });
+      mine.wishlist = list; renderAll();
+      await loadAll();
+      return true;
+    } catch (e){ $('wish-err').textContent = errMsg; console.error(e); return false; }
+  };
+  const p = wishChain.then(run);
+  wishChain = p.catch(() => false);
+  return p;
+}
+function stopWishEdit(){
+  S.editIdx = null;
+  $('wish-input').value = ''; $('wish-link').value = '';
+  $('wish-err').textContent = '';
+}
+function startWishEdit(i){
+  const mine = me(); if (!mine) return;
+  const w = (mine.wishlist || [])[i]; if (!w) return;
+  S.editIdx = i;
+  $('wish-err').textContent = '';
+  $('wish-input').value = w.t || '';
+  $('wish-link').value = w.u || '';
+  renderWish();
+  $('wish-input').scrollIntoView({ block: 'center' });
+  $('wish-input').focus();
+}
+async function addWish(){
+  const mine = me(); if (!mine || addingNow) return;
+  const err = $('wish-err'); err.textContent = '';
+  const t = $('wish-input').value.trim().replace(/\s+/g, ' ');
+  if (!t){ err.textContent = 'Type what you would like first.'; return; }
+  const link = parseShopee($('wish-link').value);
+  if (link.error){ err.textContent = 'That does not look like a Shopee link. Paste a link from shopee.vn or a shp.ee share link, or leave it empty.'; return; }
+  const item = { t: t.slice(0, 80) };
+  if (link.url) item.u = link.url;
+  const editIdx = S.editIdx;
+  let full = false;
+  addingNow = true;
+  try {
+    const saved = await saveWishlist(list => {
+      if (editIdx !== null){ if (editIdx >= list.length) return null; list[editIdx] = item; return list; }
+      if (list.length >= MAX_WISH){ full = true; return null; }
+      return list.concat([item]);
+    }, editIdx !== null ? 'Could not save your changes. Try again.' : 'Could not save that item. Try again.');
+    if (full){ err.textContent = 'Your list is full. Remove one to add another.'; return; }
+    if (!saved) return;
+    if (editIdx !== null){ stopWishEdit(); renderWish(); }
+    else { $('wish-input').value = ''; $('wish-link').value = ''; }
+  } finally { addingNow = false; }
+}
+async function delWish(i){
+  const mine = me(); if (!mine) return;
+  if (S.editIdx !== null) stopWishEdit();
+  $('wish-err').textContent = '';
+  await saveWishlist(list => { if (i >= list.length) return null; list.splice(i, 1); return list; }, 'Could not remove that item. Try again.');
+}
+async function leaveGame(){
+  if (!S.confirmLeave){ S.confirmLeave = true; renderProfile(); return; }
+  S.confirmLeave = false;
+  try { await rpc('leave_game', { p_token: TOKEN }); S.revealed = false; await loadAll(); } catch (e){ fail(e); }
+}
+async function saveSettings(){
+  $('org-ok').textContent = ''; $('org-err').textContent = '';
+  try {
+    await rpc('admin_update_config', {
+      p_key: orgKey(),
+      p_title: $('org-title').value.trim() || DEFAULT_CFG.title,
+      p_blurb: $('org-blurb').value.trim() || DEFAULT_CFG.blurb,
+      p_budget: $('org-budget').value.trim(),
+      p_join: $('org-join').value || null,
+      p_gift: $('org-gift').value || null
+    });
+    $('org-ok').textContent = 'Saved.';
+    await loadAll();
+  } catch (e){ $('org-err').textContent = 'Could not save settings. Check the dates and try again.'; console.error(e); }
+}
+async function runDraw(){
+  if (S.busy) return;
+  const err = $('org-err'); err.textContent = '';
+  S.busy = true; renderOrg();
+  try { await rpc('admin_draw', { p_key: orgKey() }); S.revealed = false; await loadAll(); }
+  catch (e){
+    err.textContent = /need_three/.test(e.message) ? 'You need at least 3 players to draw.' : /need_gift_date/.test(e.message) ? 'Set a "Send gifts by" date and save settings before drawing.' : 'The draw did not finish. Press Draw names again.';
+    console.error(e);
+  } finally { S.busy = false; renderAll(); }
+}
+async function redoDraw(){
+  if (S.busy) return;
+  if (!S.confirmRedo){ S.confirmRedo = true; renderOrg(); return; }
+  S.confirmRedo = false; S.busy = true; renderOrg();
+  const err = $('org-err'); err.textContent = '';
+  try { await rpc('admin_redo', { p_key: orgKey() }); S.revealed = false; await loadAll(); }
+  catch (e){ err.textContent = 'Could not reset the draw. Try again.'; console.error(e); }
+  finally { S.busy = false; renderAll(); }
+}
+async function removePlayer(id){
+  if (S.confirmRemove !== id){ S.confirmRemove = id; renderOrg(); return; }
+  S.confirmRemove = null;
+  try { await rpc('admin_remove_player', { p_key: orgKey(), p_id: id }); await loadAll(); }
+  catch (e){ $('org-err').textContent = 'Could not remove that player.'; console.error(e); }
+}
+async function toggleRequire(){
+  const on = !S.cfg.requireGoogle;
+  const err = $('org-err'); err.textContent = '';
+  if (on && !S.googleOn){ err.textContent = 'Google sign-in is not enabled in Supabase yet, so switching this on would lock everyone out.'; return; }
+  try { await rpc('admin_set_require', { p_key: orgKey(), p_on: on }); await loadAll(); }
+  catch (e){ err.textContent = 'Could not change that setting. Try again.'; console.error(e); }
+}
+async function unlockOrganizer(){
+  const v = $('org-key').value.trim(); const msg = $('claim-msg');
+  msg.className = 'err'; msg.textContent = '';
+  if (!v) return;
+  try {
+    if (await rpc('is_organizer', { p_key: v })){ store.set('santa_org', v); $('org-key').value = ''; await checkOrganizer(); msg.className = 'ok'; msg.textContent = 'Organizer controls unlocked.'; renderAll(); }
+    else msg.textContent = 'That key does not match.';
+  } catch (e){ msg.textContent = 'Could not check the key. Try again.'; console.error(e); }
+}
+function lockOrganizer(){ store.del('santa_org'); S.isAdmin = false; S.orgFilled = false; S.sealed = null; S.confirmReveal = false; renderAll(); }
+async function revealGo(){
+  const err = $('seal-err'); err.textContent = '';
+  try {
+    S.sealed = await rpc('admin_reveal', { p_key: orgKey() });
+    S.confirmReveal = false;
+    await loadAll();
+  } catch (e){
+    S.confirmReveal = false;
+    err.textContent = /still_sealed/.test(e.message) ? 'Still sealed. The names can only be opened on ' + fmtDate(S.cfg.revealOn) + ' or later.' : 'Could not open the list. Try again.';
+    console.error(e); renderOrg();
+  }
+}
+
+/* ---------- optional Google sign-in ---------- */
+let sbAuth = null;
+async function initAuth(){
+  if (!window.supabase) return;
+  try {
+    const r = await fetch(SUPABASE_URL + '/auth/v1/settings', { headers: { apikey: SUPABASE_KEY } });
+    const st = await r.json();
+    S.googleOn = !!(st && st.external && st.external.google);
+  } catch (e){ S.googleOn = false; }
+  if (!S.googleOn) return;
+  sbAuth = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY, { auth: { flowType: 'pkce', persistSession: true, autoRefreshToken: true, detectSessionInUrl: true } });
+  sbAuth.auth.onAuthStateChange((ev, s) => { S.accessToken = s ? s.access_token : ''; });
+  try {
+    const got = await sbAuth.auth.getSession();
+    const s = got.data && got.data.session;
+    if (s){
+      S.accessToken = s.access_token; S.google = s.user;
+      const m = s.user.user_metadata || {};
+      S.googleName = m.full_name || m.name || '';
+      try { await rpc('link_google', { p_token: TOKEN }); } catch (e){ console.error(e); }
+    }
+  } catch (e){ console.error(e); }
+}
+async function googleIn(){
+  const err = $('auth-err'); err.textContent = ''; $('gate-err').textContent = '';
+  const r = await sbAuth.auth.signInWithOAuth({ provider: 'google', options: { redirectTo: location.origin + location.pathname, queryParams: { prompt: 'select_account' } } });
+  if (r.error){ err.textContent = 'Could not start Google sign-in. Try again.'; $('gate-err').textContent = err.textContent; }
+}
+async function googleOut(){
+  try { await sbAuth.auth.signOut(); } catch (e){ console.error(e); }
+  store.del('santa_token'); store.del('santa_org');
+  location.reload();
+}
+
+/* ---------- events ---------- */
+document.addEventListener('click', ev => {
+  const b = ev.target.closest('[data-act]'); if (!b) return;
+  const a = b.dataset.act;
+  if (a === 'pick-sprite'){ S.sprite = +b.dataset.i; paintPickers(); }
+  else if (a === 'pick-color'){ S.color = +b.dataset.i; paintPickers(); }
+  else if (a === 'save-profile') saveProfile();
+  else if (a === 'edit-profile'){ S.editing = true; S.formKey = ''; renderAll(); }
+  else if (a === 'cancel-edit'){ S.editing = false; S.formKey = ''; renderAll(); }
+  else if (a === 'leave') leaveGame();
+  else if (a === 'leave-cancel'){ S.confirmLeave = false; renderProfile(); }
+  else if (a === 'add-wish') addWish();
+  else if (a === 'del-wish') delWish(+b.dataset.i);
+  else if (a === 'edit-wish') startWishEdit(+b.dataset.i);
+  else if (a === 'cancel-wish-edit'){ stopWishEdit(); renderWish(); }
+  else if (a === 'reveal'){ S.revealed = true; renderMission(); }
+  else if (a === 'hide'){ S.revealed = false; renderMission(); }
+  else if (a === 'save-cfg') saveSettings();
+  else if (a === 'draw') runDraw();
+  else if (a === 'redo') redoDraw();
+  else if (a === 'redo-cancel'){ S.confirmRedo = false; renderOrg(); }
+  else if (a === 'remove') removePlayer(b.dataset.id);
+  else if (a === 'unlock') unlockOrganizer();
+  else if (a === 'google-in') googleIn();
+  else if (a === 'toggle-require') toggleRequire();
+  else if (a === 'google-out') googleOut();
+  else if (a === 'lock') lockOrganizer();
+  else if (a === 'reveal-ask'){ S.confirmReveal = true; $('seal-err').textContent = ''; renderSealed(); }
+  else if (a === 'reveal-cancel'){ S.confirmReveal = false; renderSealed(); }
+  else if (a === 'reveal-go') revealGo();
+  else if (a === 'seal-hide'){ S.sealed = null; renderSealed(); }
+});
+$('wish-input').addEventListener('keydown', e => { if (e.key === 'Enter'){ e.preventDefault(); addWish(); } });
+$('wish-link').addEventListener('keydown', e => { if (e.key === 'Enter'){ e.preventDefault(); addWish(); } });
+['wish-input', 'wish-link'].forEach(id => $(id).addEventListener('keydown', e => { if (e.key === 'Escape' && S.editIdx !== null){ stopWishEdit(); renderWish(); } }));
+$('org-key').addEventListener('keydown', e => { if (e.key === 'Enter'){ e.preventDefault(); unlockOrganizer(); } });
+$('codename').addEventListener('keydown', e => { if (e.key === 'Enter'){ e.preventDefault(); if (!$('join-btn').disabled) saveProfile(); } });
+$('codename').addEventListener('input', () => { $('preview-nm').textContent = $('codename').value.trim() || 'Your codename'; syncJoinBtn(); });
+$('pledge').addEventListener('change', syncJoinBtn);
+
+/* ---------- boot ---------- */
+async function boot(){
+  buildDecor(); buildPickers(); buildSteps(); paintPickers(); renderHero();
+  const slow = setTimeout(() => { if (!(S.cfgReady && S.playersReady)) $('loading-text').textContent = 'This is taking longer than usual. Try reloading the page.'; }, 10000);
+  await checkOrganizer();
+  await initAuth();
+  await loadAll();
+  clearTimeout(slow);
+  setInterval(() => { if (!document.hidden) loadAll(); }, 8000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) loadAll(); });
+}
+boot();
+})();
+</script>
+</body>
+</html>
