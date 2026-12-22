@@ -66,10 +66,13 @@ class Backend {
     switch (name) {
       case 'get_state': {
         const cfg = { title: c.title, blurb: c.blurb, budget: c.budget, join_until: c.join_until, gift_by: c.gift_by, drawn: c.drawn, reveal_on: c.reveal_on, revealed_at: c.revealed_at, require_google: c.require_google };
-        if (c.require_google && !uid) return [200, { config: cfg, players: [], me: null, me_real_name: null, assign: null, chat: null }];
+        if (c.require_google && !uid) return [200, { config: cfg, players: [], player_count: null, me: null, me_real_name: null, assign: null, chat: null }];
         const me = this.me(a.p_token, uid);
         const asg = me && this.assign.find(x => x.giver === me.id);
-        return [200, { config: cfg, players: this.players.map(p => ({ id: p.id, codename: p.codename, sprite: p.sprite, color: p.color, wishlist: p.wishlist, joined_at: p.joined_at })), me: me ? me.id : null, me_real_name: me ? me.real_name : null, assign: asg ? asg.receiver : null, chat: this.marks(me) }];
+        const visible = this.players.filter(p => me && (p.id === me.id || (asg && p.id === asg.receiver)));
+        const body = { config: cfg, players: visible.map(p => ({ id: p.id, codename: p.codename, sprite: p.sprite, color: p.color, wishlist: p.wishlist, joined_at: p.joined_at })), player_count: this.players.length, me: me ? me.id : null, me_real_name: me ? me.real_name : null, assign: asg ? asg.receiver : null, chat: this.marks(me) };
+        this.states = this.states || {}; this.states[uid || a.p_token] = body;
+        return [200, body];
       }
       case 'join_game': {
         if (c.require_google && !uid) throw new Fail('P0001', 'sign_in_required');
@@ -103,6 +106,7 @@ class Backend {
         const p = this.players.find(x => x.token === a.p_token && !x.user_id); if (p){ p.user_id = uid; return [200, true]; } return [200, false];
       }
       case 'is_organizer': return [200, a.p_key === this.orgKey];
+      case 'admin_players': { this.org(a.p_key); return [200, this.players.map(p => ({ id: p.id, codename: p.codename, sprite: p.sprite, color: p.color, joined_at: p.joined_at }))]; }
       case 'admin_update_config': {
         this.org(a.p_key);
         Object.assign(c, { title: a.p_title, blurb: a.p_blurb, budget: a.p_budget });
@@ -460,7 +464,7 @@ test('U33', 'If the server is unreachable the page shows a clear error instead o
 });
 test('U34', 'Changes by other people appear without reloading the page', async () => {
   const a = await openApp(); await a.join('Cloud Nine', 'Pham Lan'); eq(a.text('party-count'), '1');
-  B.seed(['Mochi']); a.win.document.dispatchEvent(new a.win.Event('visibilitychange')); await until(() => a.text('party-count') === '2', 3000, 'new player to appear'); ok(a.text('party-list').includes('Mochi'));
+  B.seed(['Mochi']); a.win.document.dispatchEvent(new a.win.Event('visibilitychange')); await until(() => a.text('party-count') === '2', 3000, 'new player to appear'); ok(/1 other player has joined/.test(a.text('party-note')), 'note: ' + a.text('party-note')); ok(!a.text('party-list').includes('Mochi'), 'the other codename must stay hidden');
 });
 test('U35', 'An early anonymous player keeps their entry after Google becomes required', async () => {
   const a = await openApp(); await a.join('Cloud Nine', 'Pham Lan'); const tok = a.win.localStorage.getItem('santa_token');
@@ -584,6 +588,38 @@ test('U47', 'If sending fails the text is kept with a clear message, and sending
   const { a } = await chatPair();
   a.set('chat-input', 'important note'); B.down = true; a.act('chat-send'); await until(() => /Could not send/.test(a.text('chat-err')), 4000, 'error message');
   eq(a.$('chat-input').value, 'important note', 'text must be kept'); B.down = false; a.act('chat-send'); await until(() => /important note/.test(a.text('chat-log')), 5000, 'message after recovery'); eq(a.text('chat-err'), '');
+});
+
+test('U48', 'Players do not see other players codenames: not on the page, and not even sent to the browser', async () => {
+  B.seed(['Mochi', 'Luna', 'Captain Nap']);
+  B.players.forEach(p => { p.wishlist = [{ t: 'Secret wishlist item of ' + p.codename }]; });
+  const a = await openApp(); await a.join('Cloud Nine', 'Pham Lan');
+  const html = a.doc.documentElement.innerHTML; ok(!/Mochi|Luna|Captain Nap|Secret wishlist item/.test(html), 'another codename or wishlist is on the page');
+  eq(a.text('party-count'), '4'); eq(a.doc.querySelectorAll('#party-list li').length, 1, 'only my own entry in the party card'); ok(/3 other players have joined/.test(a.text('party-note')), a.text('party-note'));
+  const sent = JSON.stringify(Object.values(B.states || {}).pop()); ok(!/Mochi|Luna|Captain Nap|Secret wishlist/.test(sent), 'the server response itself must not contain other players: ' + sent.slice(0, 160));
+  eq(Object.values(B.states).pop().players.length, 1, 'only my entry is sent before the draw');
+});
+test('U49', 'After the draw a player is sent only their own entry and their giftee, nobody else', async () => {
+  B.seed(['Mochi', 'Luna', 'Captain Nap']);
+  const a = await openApp(); await a.join('Cloud Nine', 'Pham Lan'); await a.unlock(); a.act('draw'); await until(() => a.text('org-phase') === 'Names drawn', 3000, 'draw');
+  a.act('lock'); a.win.document.dispatchEvent(new a.win.Event('visibilitychange')); await sleep(600);
+  const st = Object.values(B.states).pop(); eq(st.players.length, 2, 'own entry plus giftee only'); eq(st.player_count, 4);
+  const mine = B.players.find(p => p.codename === 'Cloud Nine'); const target = B.assign.find(x => x.giver === mine.id).receiver;
+  ok(st.players.every(p => p.id === mine.id || p.id === target), 'an unrelated player was sent');
+  await until(() => a.doc.querySelector('[data-act="reveal"]'), 3000, 'reveal button'); a.act('reveal'); ok(a.text('mission-body').includes(B.players.find(p => p.id === target).codename), 'giftee shown in My mission');
+});
+test('U50', 'The organizer still sees every codename under Players, and the list is empty again after locking', async () => {
+  B.seed(['Mochi', 'Luna']);
+  const a = await openApp(); await a.join('Cloud Nine', 'Pham Lan'); await a.unlock();
+  await until(() => a.doc.querySelectorAll('#org-players .admin-row').length === 3, 3000, 'full list for the organizer');
+  const t = a.text('org-players'); ok(/Mochi/.test(t) && /Luna/.test(t) && /Cloud Nine/.test(t), 'all codenames visible to the organizer'); ok(!/Real|Zed Secretname|Pham/.test(t), 'the organizer list must not show real names');
+  ok(!/Mochi|Luna/.test(a.text('party-list')), 'party card stays hidden even for the organizer');
+  a.act('lock'); ok(!/Mochi/.test(a.doc.documentElement.innerText), 'codenames must disappear after locking');
+});
+test('U51', 'A wrong organizer key cannot fetch the player list', async () => {
+  B.seed(['Mochi']); const a = await openApp(); await a.join('Cloud Nine', 'Pham Lan');
+  let status = 0; try { B.handle('admin_players', { p_key: 'wrong' }, null); } catch (e) { status = e.message; }
+  eq(status, 'not_organizer', 'admin_players must need the key');
 });
 
 /* ================= runner ================= */

@@ -256,7 +256,7 @@ a.shop:hover{background:#ffbf9f}
             <div>
               <label for="codename">Your secret codename</label>
               <input type="text" id="codename" autocomplete="off" placeholder="Captain Marshmallow" aria-describedby="codename-hint">
-              <p class="hint" id="codename-hint">Teammates only ever see this name, so it must not be your real name.</p>
+              <p class="hint" id="codename-hint">Only the organizer and the two people matched with you ever see this name, so it must not be your real name.</p>
             </div>
             <div>
               <label for="realname">Your real name</label>
@@ -357,6 +357,7 @@ a.shop:hover{background:#ffbf9f}
           <div class="win-body">
             <ul class="party" id="party-list"></ul>
             <p class="hint" id="party-empty" hidden>Nobody has joined yet. Be the first player.</p>
+            <p class="hint" id="party-note" hidden></p>
           </div>
         </section>
 
@@ -577,7 +578,7 @@ const DEFAULT_CFG = {
 const S = {
   db: null, uid: null, isAdmin: false, realName: '',
   cfg: Object.assign({}, DEFAULT_CFG), cfgReady: false,
-  players: [], playersReady: false,
+  players: [], playersReady: false, playerCount: 0, orgPlayers: [],
   assign: null, assignErr: '',
   editing: false, sprite: 0, color: 0,
   revealed: false, editIdx: null, google: null, googleOn: false, googleName: '', accessToken: '', myRealName: '', sealed: null, confirmReveal: false, pbusy: false, wbusy: false, confirmRedo: false, confirmLeave: false, confirmRemove: null,
@@ -730,20 +731,23 @@ function renderMission(){
     + '<div class="row"><button type="button" class="btn alt small" data-act="hide">Hide</button></div>');
 }
 function renderParty(){
-  const ps = S.players.slice().sort((a, b) => (a.joinedAt || 0) - (b.joinedAt || 0) || String(a.codename).localeCompare(String(b.codename)));
-  $('party-count').textContent = String(ps.length);
-  $('party-empty').hidden = ps.length > 0;
-  $('party-list').innerHTML = ps.map(p => {
-    const n = (p.wishlist || []).length;
-    return '<li class="'+(p.id === S.uid ? 'you' : '')+'">'+avatar(p.sprite | 0, p.color | 0, 6)
-      +'<span class="nm">'+esc(p.codename)+'</span><span class="sub">'+(p.id === S.uid ? 'You, ' : '')+n+(n === 1 ? ' wish' : ' wishes')+'</span></li>';
-  }).join('');
+  const mine = me(), total = S.playerCount || 0, others = Math.max(0, total - (mine ? 1 : 0));
+  $('party-count').textContent = String(total);
+  $('party-empty').hidden = total > 0;
+  $('party-list').innerHTML = mine
+    ? '<li class="you">' + avatar(mine.sprite | 0, mine.color | 0, 6) + '<span class="nm">' + esc(mine.codename) + '</span><span class="sub">You</span></li>'
+    : '';
+  const note = $('party-note');
+  note.hidden = total === 0;
+  note.textContent = others > 0
+    ? others + (others === 1 ? ' other player has' : ' other players have') + ' joined. Their codenames are hidden; only the organizer sees everyone.'
+    : 'You are the only player so far. Other players\' codenames stay hidden.';
 }
 function renderOrg(){
   $('org-card').hidden = !S.isAdmin;
   $('claim-row').hidden = S.isAdmin;
   if (!S.isAdmin) return;
-  const c = S.cfg, n = S.players.length;
+  const c = S.cfg, n = S.playerCount || 0;
   if (!S.orgFilled && S.cfgReady){
     S.orgFilled = true;
     $('org-title').value = c.title || ''; $('org-blurb').value = c.blurb || '';
@@ -761,7 +765,7 @@ function renderOrg(){
   $('org-note').textContent = c.drawn
     ? 'Everyone can now reveal their match. Redoing the draw clears all current matches and chat messages and opens joining again.'
     : (n < 3 ? 'You need at least 3 players before you can draw.' : 'Each player gets exactly one person to gift, and nobody draws themselves. Pairings are kept secret from everyone, including you.');
-  setHtml($('org-players'), n ? S.players.slice().sort((a, b) => (a.joinedAt || 0) - (b.joinedAt || 0)).map(p => {
+  setHtml($('org-players'), S.orgPlayers.length ? S.orgPlayers.slice().sort((a, b) => (a.joinedAt || 0) - (b.joinedAt || 0)).map(p => {
     const asking = S.confirmRemove === p.id;
     return '<div class="admin-row">'+avatar(p.sprite | 0, p.color | 0, 4)+'<span class="nm">'+esc(p.codename)+'</span>'
       + (c.drawn ? '' : '<button type="button" class="btn small danger" data-act="remove" data-id="'+esc(p.id)+'">'+(asking ? 'Click again to remove' : 'Remove')+'</button>')
@@ -872,10 +876,14 @@ function loadAll(){
       if (roundChanged || (S.assign?.to || null) !== (d.assign || null) || S.uid !== (d.me || null)) S.revealed = false;
       S.cfg = cfg;
       S.players = (d.players || []).map(mapPlayer);
+      S.playerCount = d.player_count == null ? S.players.length : d.player_count;
       S.uid = d.me || null;
       S.myRealName = d.me_real_name || '';
       S.assign = d.assign ? { to: d.assign } : null;
       C.marks = { santa: d.chat ? d.chat.santa : null, giftee: d.chat ? d.chat.giftee : null };
+      if (S.isAdmin){
+        try { S.orgPlayers = (await rpc('admin_players', { p_key: orgKey() })).map(mapPlayer); } catch (e){ S.orgPlayers = []; console.error(e); }
+      } else S.orgPlayers = [];
       S.cfgReady = true; S.playersReady = true;
       banner('');
       renderAll();
@@ -1117,11 +1125,11 @@ async function unlockOrganizer(){
   msg.className = 'err'; msg.textContent = '';
   if (!v) return;
   try {
-    if (await rpc('is_organizer', { p_key: v })){ store.set('santa_org', v); $('org-key').value = ''; await checkOrganizer(); msg.className = 'ok'; msg.textContent = 'Organizer controls unlocked.'; renderAll(); }
+    if (await rpc('is_organizer', { p_key: v })){ store.set('santa_org', v); $('org-key').value = ''; await checkOrganizer(); msg.className = 'ok'; msg.textContent = 'Organizer controls unlocked.'; await loadAll(); }
     else msg.textContent = 'That key does not match.';
   } catch (e){ msg.textContent = 'Could not check the key. Try again.'; console.error(e); }
 }
-function lockOrganizer(){ store.del('santa_org'); S.isAdmin = false; S.orgFilled = false; S.sealed = null; S.confirmReveal = false; renderAll(); }
+function lockOrganizer(){ store.del('santa_org'); S.isAdmin = false; S.orgPlayers = []; S.orgFilled = false; S.sealed = null; S.confirmReveal = false; renderAll(); }
 async function revealGo(){
   const err = $('seal-err'); err.textContent = '';
   try {

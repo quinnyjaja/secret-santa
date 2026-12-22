@@ -110,12 +110,17 @@ begin
          (require_google and auth.uid() is null)
     into cfg, locked from public.game_config where id = 1;
   if locked then
-    return json_build_object('config', cfg, 'players', '[]'::json, 'me', null, 'me_real_name', null, 'assign', null, 'chat', null);
+    return json_build_object('config', cfg, 'players', '[]'::json, 'player_count', null, 'me', null, 'me_real_name', null, 'assign', null, 'chat', null);
   end if;
   me := public.me_id(p_token);
   select json_build_object(
     'config', cfg,
-    'players', coalesce((select json_agg(json_build_object('id', id, 'codename', codename, 'sprite', sprite, 'color', color, 'wishlist', wishlist, 'joined_at', joined_at) order by joined_at) from public.players), '[]'::json),
+    'players', coalesce((
+      select json_agg(json_build_object('id', p.id, 'codename', p.codename, 'sprite', p.sprite, 'color', p.color, 'wishlist', p.wishlist, 'joined_at', p.joined_at) order by p.joined_at)
+      from public.players p
+      where p.id = me or p.id = (select a.receiver_id from public.assignments a where a.giver_id = me)
+    ), '[]'::json),
+    'player_count', (select count(*) from public.players),
     'me', me,
     'me_real_name', (select real_name from public.players where id = me),
     'assign', (select receiver_id from public.assignments where giver_id = me),
@@ -126,6 +131,16 @@ begin
   ) into res;
   return res;
 end $$;
+
+-- The organizer's player list: codename, buddy, colour, join time. No real names, tokens, wishlists or matches.
+create function public.admin_players(p_key text) returns json
+language plpgsql stable security definer set search_path = public as $$
+begin
+  if not public.is_organizer(p_key) then raise exception 'not_organizer'; end if;
+  return coalesce((select json_agg(json_build_object('id', id, 'codename', codename, 'sprite', sprite, 'color', color, 'joined_at', joined_at) order by joined_at) from public.players), '[]'::json);
+end $$;
+revoke all on function public.admin_players(text) from public;
+grant execute on function public.admin_players(text) to anon, authenticated;
 
 create function public.join_game(p_token uuid, p_codename text, p_real_name text, p_sprite int, p_color int) returns uuid
 language plpgsql security definer set search_path = public as $$
