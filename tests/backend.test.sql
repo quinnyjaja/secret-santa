@@ -29,7 +29,7 @@ declare
   org text;
   u1 uuid := gen_random_uuid(); u2 uuid := gen_random_uuid(); u3 uuid := gen_random_uuid(); u4 uuid := gen_random_uuid();
   k1 uuid := gen_random_uuid(); k2 uuid := gen_random_uuid(); k3 uuid := gen_random_uuid(); k4 uuid := gen_random_uuid(); k5 uuid := gen_random_uuid(); k6 uuid := gen_random_uuid(); k7 uuid := gen_random_uuid();
-  r text; j json; n int; cyc_start uuid; cyc_cur uuid; cyc_steps int;
+  r text; j json; n int; da1 text; cyc_start uuid; cyc_cur uuid; cyc_steps int;
   ten jsonb := '[{"t":"1"},{"t":"2"},{"t":"3"},{"t":"4"},{"t":"5"},{"t":"6"},{"t":"7"},{"t":"8"},{"t":"9"},{"t":"10"}]'::jsonb;
 begin
   select organizer_key into org from public.game_config where id = 1;
@@ -157,6 +157,10 @@ begin
   r := t.try(format($q$select public.admin_update_config(%L, 'New title', 'New blurb', '500k', '2030-01-01', '2030-02-02')$q$, org));
   rep := rep || case when r = 'OK' and t.val($q$select join_until::text || ' ' || gift_by::text || ' ' || title from public.game_config$q$) = '2026-12-22 2027-01-15 New title' then 'PASS' else 'FAIL' end || E' B52 after the draw the title can change but the dates stay locked\n';
   rep := rep || case when t.val($q$select reveal_on::text from public.game_config$q$) = '2027-01-15' then 'PASS' else 'FAIL' end || E' B53 the seal date was fixed to the gift date at the draw\n';
+  r := t.try(format($q$select public.admin_draw(%L)$q$, org));
+  rep := rep || case when r like '%round_started%' then 'PASS' else 'FAIL' end || ' B54 drawing again while names are already drawn is refused (' || r || E')\n';
+  rep := rep || case when (public.get_state(k1)->'config'->>'drawn_at') is not null then 'PASS' else 'FAIL' end || E' B55 the page can see when the round was drawn (drawn_at)\n';
+  da1 := t.val($q$select drawn_at::text from public.game_config$q$);
 
   ------------------------------------------------------------------ sealed real names
   r := t.try(format($q$select public.admin_reveal(%L)$q$, org));
@@ -167,6 +171,7 @@ begin
   perform public.admin_update_config(org, 'T', 'B', '1', '2026-12-22', '2026-12-01');
   perform public.admin_draw(org);
   rep := rep || case when t.val($q$select reveal_on::text from public.game_config$q$) = '2027-01-15' then 'PASS' else 'FAIL' end || E' B62 redo plus a new earlier date cannot move the seal date\n';
+  rep := rep || case when t.val($q$select drawn_at::text from public.game_config$q$) > da1 then 'PASS' else 'FAIL' end || E' B62b a new draw after a redo gets a newer drawn_at, so open pages notice the new round\n';
   r := t.try(format($q$select public.admin_reveal(%L)$q$, org));
   rep := rep || case when r like '%still_sealed%' then 'PASS' else 'FAIL' end || E' B63 still sealed after that cheating attempt\n';
   -- event day arrives

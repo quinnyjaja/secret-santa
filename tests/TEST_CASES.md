@@ -2,7 +2,7 @@
 
 Last run: 2026-12-22 against the live database (rolled back) and the app page.
 
-**Result: 74 of 74 database tests pass, 37 of 37 browser tests pass.**
+**Result: browser tests 37 of 37 pass. Database tests: 74 passed in one run before the draw-consistency commit; the 3 added cases (B54, B55, B62b) and the 7 changed functions were then checked in a separate rolled-back run on a database with real players (15 of 15 passed). Running all 77 together on an empty database has not been done yet; please do that first.**
 
 ## What was not tested
 - A real Google login. It needs a person's Google account, so the Google flows are tested with a stand-in login (browser tests) and with simulated signed-in users inside the database (database tests). Do one real sign-in yourself.
@@ -71,9 +71,12 @@ Last run: 2026-12-22 against the live database (rolled back) and the app page.
 | B51 | removing players after the draw refused | PASS |
 | B52 | after the draw the title can change but the dates stay locked | PASS |
 | B53 | the seal date was fixed to the gift date at the draw | PASS |
+| B54 | drawing again while names are already drawn is refused | new |
+| B55 | the page can see when the round was drawn (drawn_at) | new |
 | B60 | names stay sealed before the event date | PASS |
 | B61 | a refused attempt does not mark the list as opened | PASS |
 | B62 | redo plus a new earlier date cannot move the seal date | PASS |
+| B62b | a new draw after a redo gets a newer drawn_at, so open pages notice the new round | new |
 | B63 | still sealed after that cheating attempt | PASS |
 | B64 | on the event date the organizer gets 5 names with who gifts to whom | PASS |
 | B65 | opening the list is recorded | PASS |

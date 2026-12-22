@@ -41,7 +41,7 @@ Key design choices worth knowing before you read the code:
 ```
 index.html                 the whole app (HTML + CSS + JS in one file)
 supabase/schema.sql        the complete database: tables, locks, functions, permissions
-tests/backend.test.sql     74 database tests (run in the Supabase SQL editor, rolls itself back)
+tests/backend.test.sql     77 database tests (run in the Supabase SQL editor, rolls itself back)
 tests/e2e.html             37 browser tests (drives the real page against an in-memory fake backend)
 tests/run-ui-tests.sh      serves the browser tests
 tests/TEST_CASES.md        every test case in plain English with its result
@@ -65,7 +65,7 @@ tests/TEST_CASES.md        every test case in plain English with its result
 ## Run the tests
 
 **Database tests** (needs your Supabase project, touches nothing permanently):
-paste `tests/backend.test.sql` into the SQL editor and run it. It builds fake users and players inside one transaction and always ends with an error whose message is the report (that is how it rolls everything back). Lines start with `PASS` or `FAIL`. Expected: `74 passed, 0 failed`. It refuses to run if real players already exist.
+paste `tests/backend.test.sql` into the SQL editor and run it. It builds fake users and players inside one transaction and always ends with an error whose message is the report (that is how it rolls everything back). Lines start with `PASS` or `FAIL`. Expected: `77 passed, 0 failed`. It refuses to run if real players already exist.
 
 **Browser tests** (no database, no network, no Google account):
 ```
