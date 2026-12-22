@@ -957,7 +957,7 @@ async function loadChat(t){
       if (!chatAvailable()) return;
       const fresh = (d.messages || []).filter(m => m.id > C.last[t]);
       if (fresh.length){ C.msgs[t] = C.msgs[t].concat(fresh); C.last[t] = fresh[fresh.length - 1].id; }
-      if (d.with) C.who[t] = d.with;
+      if (d.with && t === 'santa') C.who[t] = d.with;   // a giftee never learns who their Santa is
       if (t === C.t) markSeen(t);
       renderChat();
     } while (C.again[t]);

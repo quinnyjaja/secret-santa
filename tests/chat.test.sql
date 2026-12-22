@@ -55,7 +55,7 @@ begin
   ida := (j->>'id')::bigint;
   rep := rep || case when (j->>'mine') = 'true' and (j->>'body') = 'hello giftee <b>x</b>' then 'PASS' else 'FAIL' end || E' C05 a Santa can send; the text is trimmed and stored exactly otherwise\n';
   j := public.chat_get(tb, 'giftee');
-  rep := rep || case when json_array_length(j->'messages') = 1 and ((j->'messages'->0)->>'mine') = 'false' and (j->>'with') = 'zz-chat-A' then 'PASS' else 'FAIL' end || E' C06 the giftee sees the message as theirs=false, from the Santa\'s codename\n';
+  rep := rep || case when json_array_length(j->'messages') = 1 and ((j->'messages'->0)->>'mine') = 'false' and (j->>'with') is null and j::text not like '%zz-chat-A%' then 'PASS' else 'FAIL' end || E' C06 the giftee sees the message as theirs=false, and is NOT told the Santa\'s codename\n';
   j := public.chat_send(tb, 'giftee', 'hi santa');
   idb := (j->>'id')::bigint;
   j := public.chat_get(ta, 'santa');
@@ -67,7 +67,7 @@ begin
   j := public.chat_get(tb, 'santa');
   rep := rep || case when json_array_length(j->'messages') = 0 and (j->>'with') = 'zz-chat-C' then 'PASS' else 'FAIL' end || E' C09 B\'s other thread (B gifts C) does not contain A and B\'s messages\n';
   j := public.chat_get(tc, 'giftee');
-  rep := rep || case when json_array_length(j->'messages') = 0 and (j->>'with') = 'zz-chat-B' then 'PASS' else 'FAIL' end || E' C10 C reading as giftee sees only the B-C thread, which is empty\n';
+  rep := rep || case when json_array_length(j->'messages') = 0 and j::text not like '%zz-chat-B%' then 'PASS' else 'FAIL' end || E' C10 C reading as giftee sees only the B-C thread, which is empty, and is not told B\'s codename\n';
   j := public.chat_get(tc, 'santa');
   rep := rep || case when json_array_length(j->'messages') = 0 and (j->>'with') = 'zz-chat-A' then 'PASS' else 'FAIL' end || E' C11 C reading as Santa sees only the C-A thread, which is empty\n';
   rep := rep || case when public.chat_get(ta, 'giftee')::text not like '%hello giftee%' and public.chat_get(tc, 'santa')::text not like '%hello giftee%' and public.chat_get(tc, 'giftee')::text not like '%hello giftee%' then 'PASS' else 'FAIL' end || E' C12 nobody outside the A-B pair can read the A-B messages\n';

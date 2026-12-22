@@ -142,12 +142,12 @@ Last run: 2026-12-22 against the live database (rolled back) and the app page.
 | U36 | Pixel buddy picker offers 19 distinct buddies, and the newest one can be chosen and is saved | PASS |
 | U37 | The mission card shows the budget only: no "Send by" tag or date, before or after revealing | PASS |
 | U38 | Chat is hidden before the draw, then appears for both the Santa and the giftee with two tabs | PASS |
-| U39 | A message from the Santa reaches the giftee under the Santa codename, and the reply comes back | PASS |
+| U39 | A message from the Santa reaches the giftee as "your Secret Santa" (never the codename), and the reply comes back | PASS |
 | U40 | The new-message dot and "new" tag show on the other tab and clear once it is opened, and stay cleared after a reload | PASS |
 | U41 | Typing rules: Enter sends, Shift+Enter keeps a new line, blank is ignored, over 500 characters is refused with a clear message | PASS |
 | U42 | Sending more than 20 messages in a minute shows a friendly slow-down message and keeps the text | PASS |
 | U43 | Hostile text in a message is shown as plain text and never runs | PASS |
-| U44 | Codenames: the giftee always sees the Santa codename; the Santa sees the giftee codename only after pressing Reveal | PASS |
+| U44 | Codenames: the giftee never sees the Santa codename anywhere in the chat card; the Santa sees the giftee codename only after pressing Reveal | PASS |
 | U45 | Each chat keeps its own unsent draft, and a message goes only to the thread it was written in | PASS |
 | U46 | Redoing the draw removes the chat: the card hides and old messages are gone when a new draw starts | PASS |
 | U47 | If sending fails the text is kept with a clear message, and sending works again once the server is back | PASS |
@@ -160,7 +160,7 @@ Last run: 2026-12-22 against the live database (rolled back) and the app page.
 | C03 | a stranger with a made-up token is refused | PASS |
 | C04 | an unknown thread name is refused | PASS |
 | C05 | a Santa can send; the text is trimmed and stored exactly otherwise | PASS |
-| C06 | the giftee sees the message as theirs=false, from the Santa's codename | PASS |
+| C06 | the giftee sees the message as theirs=false and is NOT told the Santa's codename | PASS |
 | C07 | the Santa sees the giftee's reply, from the giftee's codename | PASS |
 | C08 | asking for messages after an id returns only the newer ones | PASS |
 | C09 | B's other thread (B gifts C) does not contain A and B's messages | PASS |

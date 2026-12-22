@@ -204,11 +204,12 @@ begin
   select coalesce(json_agg(json_build_object('id', m.id, 'mine', (m.from_giver = mine_is_giver), 'body', m.body, 'at', m.created_at) order by m.id), '[]'::json)
     into res
   from (select * from public.chat_messages where giver_id = t and id > coalesce(p_after, 0) order by id desc limit 100) m;
+  -- 'with' is the other person's codename. A Santa learns their giftee's codename; a giftee is NEVER told who their Santa is.
   return json_build_object(
     'messages', res,
     'with', case when p_as = 'santa'
                  then (select p.codename from public.players p join public.assignments a on a.receiver_id = p.id where a.giver_id = t)
-                 else (select p.codename from public.players p where p.id = t) end
+                 else null end
   );
 end $$;
 

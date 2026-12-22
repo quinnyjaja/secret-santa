@@ -12,7 +12,7 @@ It is one static page plus a Postgres database. No build step, no framework, no 
 | Enter a real name (stored sealed) and promise the codename is not it | Edit title, welcome text, budget and dates |
 | Wishlist: up to 10 items, add, edit, remove, optional Shopee link | Remove a player (before the draw) |
 | After the draw: press Reveal to see your match and their wishlist | Draw names (needs 3+ players) and redo the draw |
-| After the draw: chat privately with your giftee and with your Secret Santa (shown by codename, 500 characters per message, 20 per minute) | Cannot read chats. Redoing the draw deletes them |
+| After the draw: chat privately with your giftee (shown by codename after you reveal them) and with your Secret Santa (never named: a giftee must not learn who their Santa is; 500 characters per message, 20 per minute) | Cannot read chats. Redoing the draw deletes them |
 | Optional Google sign-in so an entry can be opened from any device | Switch "Google sign-in required" on or off |
 | | Open the sealed real names on or after the event day, behind a warning. Players are told it was opened |
 

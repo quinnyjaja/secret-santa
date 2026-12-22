@@ -125,7 +125,7 @@ class Backend {
         const t = this.thread(a, uid), mineGiver = a.p_as === 'santa';
         const msgs = this.chat.filter(m => m.giver === t.giver && m.id > (a.p_after || 0)).slice(-100).map(m => ({ id: m.id, mine: m.from_giver === mineGiver, body: m.body, at: m.at }));
         const other = this.players.find(p => p.id === (mineGiver ? t.receiver : t.giver));
-        return [200, { messages: msgs, with: other ? other.codename : null }];
+        return [200, { messages: msgs, with: (mineGiver && other) ? other.codename : null }];
       }
       case 'chat_send': {
         const t = this.thread(a, uid), g = a.p_as === 'santa'; const body = String(a.p_body == null ? '' : a.p_body).trim();
@@ -504,14 +504,13 @@ async function chatPair(){
   B.assign = [{ giver: pa.id, receiver: pb.id }, { giver: pb.id, receiver: pc.id }, { giver: pc.id, receiver: pa.id }]; B.cfg.drawn = true; B.cfg.reveal_on = '2027-01-15';
   refresh(a); refresh(b);
   await until(() => a.vis('chat-card') && b.vis('chat-card'), 5000, 'chat cards to appear');
-  await until(() => /Santa One/.test(b.text('tab-giftee-label')), 5000, 'the giftee to learn the Santa codename');
   return { a, b, pa, pb, pc, hiddenBefore };
 }
 const sendFrom = async (x, text) => { x.set('chat-input', text); x.act('chat-send'); await until(() => !x.$('chat-send').disabled, 4000, 'send to finish'); };
 test('U38', 'Chat is hidden before the draw, then appears for both the Santa and the giftee with two tabs', async () => {
   const { a, b, hiddenBefore } = await chatPair();
   ok(hiddenBefore, 'chat card showed before the draw');
-  eq(a.text('tab-santa-label'), 'To my giftee', 'Santa tab label before reveal'); ok(/^From my Santa: Santa One/.test(b.text('tab-giftee-label')), 'giftee tab label: ' + b.text('tab-giftee-label'));
+  eq(a.text('tab-santa-label'), 'To my giftee', 'Santa tab label before reveal'); eq(b.text('tab-giftee-label'), 'From my Santa', 'giftee tab label must not name the Santa');
   eq(a.doc.querySelectorAll('#chat-card .tab').length, 2); ok(/No messages yet/.test(a.text('chat-log')), 'empty state');
 });
 test('U39', 'A message from the Santa reaches the giftee under the Santa codename, and the reply comes back', async () => {
@@ -520,7 +519,7 @@ test('U39', 'A message from the Santa reaches the giftee under the Santa codenam
   ok(a.doc.querySelector('#chat-log .m.mine'), 'own message should appear as mine'); ok(/You/.test(a.text('chat-log')));
   refresh(b); await until(() => !b.$('dot-giftee').hidden, 5000, 'new-message dot on the giftee side');
   b.doc.querySelector('#tab-giftee').click(); await until(() => /Hello giftee!/.test(b.text('chat-log')), 5000, 'message to reach the giftee');
-  ok(b.doc.querySelector('#chat-log .m.theirs'), 'should be shown as theirs'); ok(/Santa One/.test(b.text('chat-log')), 'sender label should be the Santa codename');
+  ok(b.doc.querySelector('#chat-log .m.theirs'), 'should be shown as theirs'); ok(/your Secret Santa/.test(b.text('chat-log')) && !/Santa One/.test(b.text('chat-log')), 'sender label should be the generic Secret Santa, never the codename');
   await sendFrom(b, 'Hi Santa!'); refresh(a); await until(() => /Hi Santa!/.test(a.text('chat-log')), 5000, 'reply to reach the Santa');
   ok(a.doc.querySelector('#chat-log .m.theirs'), 'reply should be theirs on the Santa side');
 });
@@ -563,7 +562,8 @@ test('U44', 'Codenames: the giftee always sees the Santa codename; the Santa see
   ok(/your giftee/.test(a.text('chat-log')), 'generic label before Reveal');
   await until(() => a.doc.querySelector('[data-act="reveal"]'), 4000, 'reveal button'); a.act('reveal');
   ok(/Giftee Two/.test(a.text('chat-log')) && /Giftee Two/.test(a.text('tab-santa-label')), 'giftee codename after Reveal');
-  ok(/Santa One/.test(b.text('chat-with')) || /Santa One/.test(b.text('tab-giftee-label')), 'Santa codename visible to the giftee');
+  ok(!/Santa One/.test(b.text('chat-card')), 'the giftee must never see the Santa codename anywhere in the chat card');
+  ok(/your Secret Santa/.test(b.text('chat-with')) || /Secret Santa/.test(b.text('chat-with')), 'generic label for the Santa: ' + b.text('chat-with'));
 });
 test('U45', 'Each chat keeps its own unsent draft, and a message goes only to the thread it was written in', async () => {
   const { a, pa } = await chatPair();
